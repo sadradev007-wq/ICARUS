@@ -144,13 +144,37 @@ class EmbeddingDoctorTests(unittest.TestCase):
         workspace = Path(self.temp.name) / "workspace"
         workspace.mkdir()
         report = run_embedding_doctor(
-            self.config(), workspace_root=workspace, probe_cache=True
+            self.config(), workspace_root=workspace,
+            probe_embeddings=False, probe_cache=True,
         )
         self.assertEqual(report["schema"], "icarus.embedding-health.v2")
         self.assertEqual(report["status"], "warning")
+        self.assertEqual(report["probe_status"], "skipped")
         self.assertEqual(report["cache_status"], "not_initialized")
         self.assertEqual(report["cache_entry_count"], 0)
+        self.assertEqual(self.server.requests, [])
         self.assertFalse((workspace / ".icarus").exists())
+
+    def test_cache_probe_can_run_without_embedding_request(self):
+        workspace = Path(self.temp.name) / "workspace"
+        workspace.mkdir()
+        config = self.config(enabled=True)
+        provider_key = OpenAICompatibleEmbeddingProvider(config).cache_identity()
+        cache = SemanticVectorCache(workspace, provider_key)
+        digest = cache.digest("redacted document")
+        cache.put_many({"src/private.py": (digest, [0.25, 0.5])})
+
+        report = run_embedding_doctor(
+            config, workspace_root=workspace,
+            probe_embeddings=False, probe_cache=True,
+        )
+
+        self.assertEqual(report["schema"], "icarus.embedding-health.v2")
+        self.assertEqual(report["status"], "warning")
+        self.assertEqual(report["probe_status"], "skipped")
+        self.assertEqual(report["cache_status"], "valid")
+        self.assertEqual(report["cache_entry_count"], 1)
+        self.assertEqual(self.server.requests, [])
 
     def test_cache_probe_reports_only_integrity_metadata_for_valid_cache(self):
         workspace = Path(self.temp.name) / "workspace"
@@ -192,16 +216,61 @@ class EmbeddingDoctorTests(unittest.TestCase):
         workspace = Path(self.temp.name) / "workspace"
         workspace.mkdir()
         report = run_embedding_doctor(
-            self.config(cache_enabled=False), workspace_root=workspace, probe_cache=True
+            self.config(cache_enabled=False), workspace_root=workspace,
+            probe_embeddings=False, probe_cache=True,
         )
         self.assertEqual(report["cache_status"], "disabled")
+        self.assertEqual(report["probe_status"], "skipped")
         self.assertIsNone(report["cache_entry_count"])
+        self.assertEqual(self.server.requests, [])
         self.assertFalse((workspace / ".icarus").exists())
 
-    def test_cli_cache_probe_requires_embedding_probe(self):
+    def test_cli_cache_probe_runs_without_embedding_probe(self):
+        workspace = Path(self.temp.name) / "workspace"
+        metadata = workspace / ".icarus"
+        metadata.mkdir(parents=True)
+        config = self.config(enabled=True)
+        (metadata / "config.json").write_text(json.dumps({
+            "embeddings": {
+                "enabled": True,
+                "base_url": config.base_url,
+                "model": config.model,
+                "api_key_env": config.api_key_env,
+                "timeout_seconds": config.timeout_seconds,
+                "allow_remote": False,
+                "cache_enabled": True,
+            },
+        }), encoding="utf-8")
+        cache = SemanticVectorCache(
+            workspace, OpenAICompatibleEmbeddingProvider(config).cache_identity()
+        )
+        cache.put_many({"src/private.py": (cache.digest("redacted source"), [0.2, 0.8])})
+        output = Path(self.temp.name) / "reports" / "semantic-health.json"
+        output.parent.mkdir()
+
+        with (
+            patch.object(sys, "argv", [
+                "icarus-harness", "doctor", "--workspace", str(workspace),
+                "--probe-semantic-cache", "--output", str(output),
+            ]),
+            contextlib.redirect_stdout(io.StringIO()) as stdout,
+        ):
+            cli.main()
+
+        saved = json.loads(output.read_text(encoding="utf-8"))
+        self.assertEqual(saved["schema"], "icarus.embedding-health.v2")
+        self.assertEqual(saved["status"], "warning")
+        self.assertEqual(saved["probe_status"], "skipped")
+        self.assertEqual(saved["cache_status"], "valid")
+        self.assertEqual(json.loads(stdout.getvalue()), saved)
+        self.assertEqual(self.server.requests, [])
+        self.assertFalse((workspace / "Local LLM" / "Train Data" / "tasks").exists())
+
+    def test_cli_cache_probe_rejects_four_route_config(self):
         with (
             patch.object(sys, "argv", [
                 "icarus-harness", "doctor", "--workspace", self.temp.name,
+                "--providers-config", str(Path(self.temp.name) / "providers.local.json"),
                 "--probe-semantic-cache",
             ]),
             contextlib.redirect_stderr(io.StringIO()),

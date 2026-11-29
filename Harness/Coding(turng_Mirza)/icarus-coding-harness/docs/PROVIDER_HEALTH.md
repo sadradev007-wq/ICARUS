@@ -94,13 +94,20 @@ inspect the semantic cache.
 
 ## Read-only semantic cache integrity (embedding report v2)
 
-When the semantic embedding provider is configured, the operator may add
-`--probe-semantic-cache` alongside `--probe-embeddings`:
+The operator may run the cache check independently, without probing the
+embedding endpoint:
 
 ```bash
-icarus-harness doctor --workspace /path/to/ICARUS --probe-embeddings \
-  --probe-semantic-cache --output ~/.local/share/icarus/embedding-health.json
+icarus-harness doctor --workspace /path/to/ICARUS --probe-semantic-cache \
+  --output ~/.local/share/icarus/embedding-health.json
 ```
+
+This cache-only mode derives the credential-free provider identity from the
+local embedding configuration. It does not require the API-key environment
+variable and sends no network request. Adding `--probe-embeddings` explicitly
+opts into the separate synthetic endpoint request as well. A cache-only report
+uses `probe_status=skipped` and aggregate `status=warning`, because endpoint
+connectivity was not tested.
 
 The cache check is read-only and never creates `.icarus/`, a lock file, or
 an index. It uses no-follow opens, requires a private regular index file,

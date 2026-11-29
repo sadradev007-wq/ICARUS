@@ -44,9 +44,10 @@ def run_embedding_doctor(
     config: Any,
     workspace_root: Path | None = None,
     *,
+    probe_embeddings: bool = True,
     probe_cache: bool = False,
 ) -> dict[str, Any]:
-    """Probe one fixed input and optionally inspect the local cache without mutation."""
+    """Optionally probe embeddings and/or inspect the local cache without mutation."""
     enabled = getattr(config, "enabled", False)
     cache_enabled = getattr(config, "cache_enabled", False)
     if type(enabled) is not bool or type(cache_enabled) is not bool:
@@ -63,7 +64,7 @@ def run_embedding_doctor(
 
     probe_status = "skipped"
     vector_dimensions = None
-    if enabled:
+    if probe_embeddings and enabled:
         try:
             vectors = OpenAICompatibleEmbeddingProvider(config).embed([_PROBE_INPUT])
         except (EmbeddingError, OSError, ValueError, TypeError):

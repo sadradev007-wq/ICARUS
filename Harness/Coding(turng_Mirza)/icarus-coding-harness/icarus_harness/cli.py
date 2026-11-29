@@ -52,7 +52,7 @@ def main() -> None:
     doctor.add_argument(
         "--probe-semantic-cache",
         action="store_true",
-        help="Read-only integrity check of the configured local semantic vector cache; requires --probe-embeddings",
+        help="Read-only integrity check of the configured local semantic vector cache; no network request unless --probe-embeddings is also set",
     )
     doctor.add_argument(
         "--providers-config",
@@ -64,8 +64,8 @@ def main() -> None:
         parser.error("--probe-local-inference requires --providers-config")
     if args.action == "doctor" and args.probe_embeddings and args.providers_config:
         parser.error("--probe-embeddings cannot be combined with --providers-config")
-    if args.action == "doctor" and args.probe_semantic_cache and not args.probe_embeddings:
-        parser.error("--probe-semantic-cache requires --probe-embeddings")
+    if args.action == "doctor" and args.probe_semantic_cache and args.providers_config:
+        parser.error("--probe-semantic-cache cannot be combined with --providers-config")
     if args.action == "run":
         if args.task_id and (not args.task_store or args.task):
             parser.error("--task-id requires --task-store and cannot be combined with a task prompt")
@@ -85,10 +85,11 @@ def main() -> None:
                 if output_path.resolve() == input_config_path.resolve():
                     raise ValueError("doctor report output must not overwrite its input configuration")
 
-            if args.probe_embeddings:
+            if args.probe_embeddings or args.probe_semantic_cache:
                 report = run_embedding_doctor(
                     HarnessConfig.load(Path(args.workspace).resolve()).embeddings,
                     workspace_root=Path(args.workspace).resolve(),
+                    probe_embeddings=args.probe_embeddings,
                     probe_cache=args.probe_semantic_cache,
                 )
             elif args.providers_config:

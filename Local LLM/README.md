@@ -82,12 +82,16 @@ does not contact an endpoint.
 ## Semantic cache integrity diagnostics
 
 The Coding Harness can opt in to a read-only integrity check of the local
-semantic vector cache by combining `--probe-semantic-cache` with
-`--probe-embeddings`. The resulting `icarus.embedding-health.v2` report
-contains only the cache status, entry count, vector dimension count, and
-bounded index byte size. It never contains cache paths, digests, vectors,
-source text, provider identity, model names, endpoints, credentials, or
-response bodies.
+semantic vector cache with `--probe-semantic-cache` alone. This cache-only
+mode derives the provider identity from local configuration, requires no API
+credential, and sends no network request. Adding `--probe-embeddings` is a
+separate opt-in that also sends one synthetic embedding request. The resulting
+`icarus.embedding-health.v2` report contains only the cache status, entry
+count, vector dimension count, and bounded index byte size. In cache-only
+mode `probe_status` is `skipped` and aggregate status is `warning`, because
+embedding connectivity was not tested. The report never contains cache paths,
+digests, vectors, source text, provider identity, model names, endpoints,
+credentials, or response bodies.
 
 Task Companion exposes this through `GET /api/v2/semantic-health` and
 keeps `GET /api/v1/semantic-health` unchanged. The cache inspection does not

@@ -132,16 +132,27 @@ runtime kill switch remains closed.
 
 ## Read-only semantic cache integrity probe
 
-The semantic embedding doctor can optionally inspect the local vector cache
-without creating or modifying it:
+The semantic embedding doctor can inspect the local vector cache independently
+of an embedding endpoint request:
 
 ```bash
+# Cache-only: reads the existing local index and makes no network request.
+icarus-harness doctor --workspace /path/to/ICARUS --probe-semantic-cache \
+  --output ~/.local/share/icarus/embedding-health.json
+
+# Optional combined check: also sends one synthetic embedding request.
 icarus-harness doctor --workspace /path/to/ICARUS --probe-embeddings \
   --probe-semantic-cache --output ~/.local/share/icarus/embedding-health.json
 ```
 
-`--probe-semantic-cache` requires the explicit `--probe-embeddings` opt-in.
-The embedding endpoint check remains governed by the existing provider policy.
+`--probe-semantic-cache` is independently opt-in. By itself, it derives the
+credential-free provider identity from local configuration and inspects only
+the existing cache; it does not require an API-key environment variable or
+send a network request. `--probe-embeddings` is a separate opt-in. Combining
+both flags performs both checks. In cache-only mode `probe_status` is
+`skipped`, so the aggregate report remains `warning` even when the cache is
+structurally valid: embedding connectivity was not tested.
+
 Cache inspection opens the existing `.icarus/context-index.json` through
 no-follow directory/file descriptors, validates its bounded envelope and all
 entries, and does not create the cache directory or lock file. Atomic cache
