@@ -46,3 +46,4 @@ Journal event, and it contains no paths, digests, vectors, source text, model
 responses, endpoints, or credentials. The comparison is scoped to the current
 candidate set (at most 48 files) and does not infer that unobserved cache
 entries represent deleted source files.
+The freshness summary is captured before any cache write in that retrieval; a stale candidate may be refreshed during the same call.

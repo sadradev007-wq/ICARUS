@@ -143,3 +143,4 @@ redacted semantic-document digest as vector reuse and exposes counts only—neve
 paths, hashes, vectors, or source text. It is read-only and does not contact the
 embedding endpoint. The 48-document candidate cap means this diagnostic does
 not infer that cache entries outside the current query's candidate set are deleted.
+The freshness result is captured before any cache write in that retrieval; stale candidates may be refreshed during the same call.

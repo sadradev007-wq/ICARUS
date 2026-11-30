@@ -279,28 +279,30 @@ class SemanticVectorCache:
             "entries": entries,
         }
 
-    def inspect_freshness(self, document_digests: dict[str, str]) -> dict[str, int | str | None]:
-        """Compare current semantic-document digests with the cache without exposing paths or hashes."""
-        if not isinstance(document_digests, dict) or len(document_digests) > _MAX_ENTRIES:
-            raise ValueError("document_digests must contain at most 512 path-to-digest entries")
-        for path, digest in document_digests.items():
-            if (
-                not self._valid_path(path)
-                or not isinstance(digest, str)
-                or len(digest) != 64
-                or any(ch not in "0123456789abcdef" for ch in digest)
-            ):
-                raise ValueError("document_digests contains an invalid path or SHA-256 digest")
+    def _get_many_with_freshness(
+        self,
+        document_digests: dict[str, str],
+        *,
+        strict: bool,
+    ) -> tuple[dict[str, list[float]], dict[str, int | str | None]]:
+        if not isinstance(document_digests, dict):
+            raise ValueError("document_digests must be a path-to-digest mapping")
+        if strict and len(document_digests) > _MAX_ENTRIES:
+            raise ValueError("document_digests must contain at most 512 entries")
 
-        checked_count = len(document_digests)
-        if checked_count == 0:
-            return {
-                "status": "no_candidates",
-                "checked_count": 0,
-                "fresh_count": 0,
-                "stale_count": 0,
-                "missing_count": 0,
-            }
+        valid_digests = {}
+        for path, digest in document_digests.items():
+            valid = (
+                self._valid_path(path)
+                and isinstance(digest, str)
+                and len(digest) == 64
+                and all(ch in "0123456789abcdef" for ch in digest)
+            )
+            if not valid:
+                if strict:
+                    raise ValueError("document_digests contains an invalid path or SHA-256 digest")
+                continue
+            valid_digests[path] = digest
 
         try:
             directory_fd = self._open_directory(create=False)
@@ -312,6 +314,78 @@ class SemanticVectorCache:
                 finally:
                     os.close(directory_fd)
         except SemanticIndexError:
+            raise
+
+        cache_status = state["status"]
+        entries = state["entries"]
+        matches = {}
+        if not (strict and cache_status in {"invalid", "provider_mismatch"}):
+            for path, digest in valid_digests.items():
+                cached = entries.get(path)
+                if cached and cached["sha256"] == digest:
+                    matches[path] = list(cached["vector"])
+
+        checked_count = len(valid_digests)
+        if checked_count == 0:
+            freshness = {
+                "status": "no_candidates",
+                "checked_count": 0,
+                "fresh_count": 0,
+                "stale_count": 0,
+                "missing_count": 0,
+            }
+        elif cache_status in {"invalid", "provider_mismatch"}:
+            freshness = {
+                "status": cache_status,
+                "checked_count": None,
+                "fresh_count": None,
+                "stale_count": None,
+                "missing_count": None,
+            }
+        else:
+            fresh_count = 0
+            stale_count = 0
+            missing_count = 0
+            for path, digest in valid_digests.items():
+                cached = entries.get(path)
+                if cached is None:
+                    missing_count += 1
+                elif cached["sha256"] == digest:
+                    fresh_count += 1
+                else:
+                    stale_count += 1
+
+            if cache_status == "not_initialized":
+                freshness_status = "not_initialized"
+            elif cache_status == "empty":
+                freshness_status = "empty"
+            elif stale_count:
+                freshness_status = "stale"
+            elif missing_count:
+                freshness_status = "partial"
+            else:
+                freshness_status = "fresh"
+            freshness = {
+                "status": freshness_status,
+                "checked_count": checked_count,
+                "fresh_count": fresh_count,
+                "stale_count": stale_count,
+                "missing_count": missing_count,
+            }
+        return matches, freshness
+
+    def get_many_with_freshness(
+        self, document_digests: dict[str, str]
+    ) -> tuple[dict[str, list[float]], dict[str, int | str | None]]:
+        """Read cached vectors and a count-only freshness snapshot from one index read."""
+        return self._get_many_with_freshness(document_digests, strict=True)
+
+    def inspect_freshness(self, document_digests: dict[str, str]) -> dict[str, int | str | None]:
+        """Compare current semantic-document digests without exposing paths or hashes."""
+        try:
+            _matches, report = self._get_many_with_freshness(document_digests, strict=True)
+            return report
+        except SemanticIndexError:
             return {
                 "status": "unavailable",
                 "checked_count": None,
@@ -320,64 +394,8 @@ class SemanticVectorCache:
                 "missing_count": None,
             }
 
-        cache_status = state["status"]
-        if cache_status in {"invalid", "provider_mismatch"}:
-            return {
-                "status": cache_status,
-                "checked_count": None,
-                "fresh_count": None,
-                "stale_count": None,
-                "missing_count": None,
-            }
-
-        fresh_count = 0
-        stale_count = 0
-        missing_count = 0
-        entries = state["entries"]
-        for path, digest in document_digests.items():
-            cached = entries.get(path)
-            if cached is None:
-                missing_count += 1
-            elif cached["sha256"] == digest:
-                fresh_count += 1
-            else:
-                stale_count += 1
-
-        if cache_status == "not_initialized":
-            freshness_status = "not_initialized"
-        elif cache_status == "empty":
-            freshness_status = "empty"
-        elif stale_count:
-            freshness_status = "stale"
-        elif missing_count:
-            freshness_status = "partial"
-        else:
-            freshness_status = "fresh"
-        return {
-            "status": freshness_status,
-            "checked_count": checked_count,
-            "fresh_count": fresh_count,
-            "stale_count": stale_count,
-            "missing_count": missing_count,
-        }
-
     def get_many(self, document_digests: dict[str, str]) -> dict[str, list[float]]:
-        if not isinstance(document_digests, dict):
-            raise ValueError("document_digests must be a path-to-digest mapping")
-        directory_fd = self._open_directory(create=False)
-        if directory_fd is None:
-            return {}
-        try:
-            state = self._read_state(directory_fd)
-        finally:
-            os.close(directory_fd)
-        matches = {}
-        for path, digest in document_digests.items():
-            if not self._valid_path(path) or not isinstance(digest, str):
-                continue
-            record = state["entries"].get(path)
-            if record and record["sha256"] == digest:
-                matches[path] = list(record["vector"])
+        matches, _report = self._get_many_with_freshness(document_digests, strict=False)
         return matches
 
     def put_many(self, records: dict[str, tuple[str, list[float]]]) -> int:

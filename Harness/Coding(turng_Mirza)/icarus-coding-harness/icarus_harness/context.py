@@ -329,10 +329,17 @@ class ContextEngine:
             "writes": 0,
             "write_attempted": False,
         }
+        cached: dict[str, list[float]] = {}
+        cache_read_ok = False
         if self.semantic_cache is not None:
             try:
-                cache_report["source_freshness"] = self.semantic_cache.inspect_freshness(digests)
-            except Exception:
+                cached, source_freshness = self.semantic_cache.get_many_with_freshness(digests)
+                cache_report["source_freshness"] = source_freshness
+                cache_read_ok = True
+                if source_freshness["status"] in {"invalid", "unavailable", "provider_mismatch"}:
+                    cache_report["available"] = False
+            except Exception as exc:
+                cache_report["available"] = False
                 cache_report["source_freshness"] = {
                     "status": "unavailable",
                     "checked_count": None,
@@ -340,14 +347,6 @@ class ContextEngine:
                     "stale_count": None,
                     "missing_count": None,
                 }
-        cached: dict[str, list[float]] = {}
-        cache_read_ok = False
-        if self.semantic_cache is not None:
-            try:
-                cached = self.semantic_cache.get_many(digests)
-                cache_read_ok = True
-            except Exception as exc:
-                cache_report["available"] = False
                 notes.append(
                     f"Semantic vector cache unavailable ({type(exc).__name__}); vectors will be recomputed."
                 )

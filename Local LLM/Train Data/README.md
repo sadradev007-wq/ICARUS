@@ -33,3 +33,4 @@ examples. They must never be copied into `tasks/` or `events/`. Only the
 versioned `TaskDatasetWriter` creates one task JSON file for an actual
 completed or step-limited AgentRuntime run; diagnostic commands and retrieval
 metadata do not create dataset records.
+The freshness counts are a pre-write snapshot from the same cache read used for vector reuse; a stale item may be refreshed during that retrieval.
