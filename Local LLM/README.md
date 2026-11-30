@@ -33,3 +33,16 @@ The Coding Harness command `icarus-harness doctor` checks the configured OpenAI-
 ## Four-route provider health
 
 The Coding Harness can inspect the Personal Companion `providers.local.json` file with `icarus-harness doctor --providers-config PATH`. It checks enabled routes only, skips disabled routes, and emits the versioned `provider-health.v1` report. This diagnostic is not a task run: it does not create files under `Train Data/tasks/` or `events/`, and it does not send inference requests. API keys remain environment-only and are never copied into the report. See the Coding Harness provider health schema and docs for the exact checks.
+
+
+## Semantic cache source freshness
+
+The Coding Harness Context Engine may include a count-only
+`semantic_cache.source_freshness` summary in retrieval metadata. It compares
+the current bounded candidate documents with cached digests of the exact
+redacted semantic representation used for embedding. This is operational
+retrieval metadata only: it is not written as a task-run record or Action
+Journal event, and it contains no paths, digests, vectors, source text, model
+responses, endpoints, or credentials. The comparison is scoped to the current
+candidate set (at most 48 files) and does not infer that unobserved cache
+entries represent deleted source files.
