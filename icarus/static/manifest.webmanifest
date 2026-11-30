@@ -1,0 +1,11 @@
+{
+  "name": "ICARUS Autonomous Agent OS",
+  "short_name": "ICARUS",
+  "description": "سیستم‌عامل هوشمند شخصی، مهندس نرم‌افزار خودکار و لشکر ۵۰۰ ایجنتی",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090d16",
+  "theme_color": "#090d16",
+  "lang": "fa",
+  "dir": "rtl"
+}

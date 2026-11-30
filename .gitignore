@@ -1,0 +1,25 @@
+# Virtual environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node / Frontend dev artifacts (compiled bundle in icarus/static is tracked)
+web/node_modules/
+node_modules/
+.vite/
+
+# Local runtime state, databases & secrets
+.icarus_data/
+Local LLM/Train Data/events/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+.env
+.env.local
+providers.local.json
+router_keys.local.json

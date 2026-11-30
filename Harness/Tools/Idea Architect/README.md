@@ -176,6 +176,26 @@ python -m unittest discover -s tests -v
 
 در ویندوز فعال‌سازی محیط مجازی با `.venv\\Scripts\\activate` انجام می‌شود. حالت `--demo` برای بررسی جریان داده است و کیفیت برنامه‌ریزی واقعی LLM را شبیه‌سازی نمی‌کند.
 
+## تاریخچه اجرای Coding Harness
+
+Task Companion می‌تواند تاریخچهٔ رکوردهای محلی Coding Harness را به‌صورت فقط‌خواندنی نمایش دهد. مسیر پوشهٔ `Local LLM/Train Data/tasks/` را هنگام اجرا مشخص کنید:
+
+```bash
+icarus-tasks --data ~/.local/share/icarus/tasks.json \
+  --training-data-dir "/path/to/ICARUS/Local LLM/Train Data/tasks"
+```
+
+برای محیط‌های ثابت می‌توان به‌جای آرگومان از متغیر `ICARUS_TRAIN_DATA_DIR` استفاده کرد. اگر مسیر تنظیم نشود، Task Companion تاریخچه‌ای را نمایش نمی‌دهد و هیچ مسیری را حدس نمی‌زند.
+
+- API قدیمی `/api/v1/tasks` و `/api/v2/tasks` بدون تغییر باقی می‌ماند.
+- `/api/v3/tasks` یک projection نسخه‌دار از تاریخچهٔ هر کار فعال نیز ارائه می‌کند.
+- فقط شناسه‌های رکورد و اجرا، زمان، وضعیت، تعداد گام و نشانگرهای آزمون/بازبینی/CI منتشر می‌شوند.
+- متن task، summary، نام ابزارها، محتوای فایل، آرگومان ابزار، خروجی خام، کلیدها و متغیرهای محیطی هرگز در تاریخچهٔ Task Companion منتشر نمی‌شوند.
+- رکوردها تغییر نمی‌کنند و این مسیر هیچ وضعیت کاری را به‌روزرسانی یا تأیید نمی‌کند. پذیرش پیشنهاد اجرای Harness همچنان از مسیر مستقل و با تأیید صریح کاربر انجام می‌شود.
+- Reader مسیرها و فایل‌ها را با directory descriptor و no-follow باز می‌کند، FIFO و فایل غیرعادی را رد می‌کند و اندازهٔ هر JSON را محدود می‌سازد. در پلتفرم فاقد این قابلیت‌ها، تاریخچه fail-closed و خالی می‌ماند.
+
+اعتبارسنجی کامل رکورد همچنان مسئولیت قرارداد و Writer در Coding Harness است؛ Reader در Task Companion فقط فیلدهای لازم برای projection امن را دوباره بررسی می‌کند.
+
 ## مدیریت صف و داشبورد محلی
 
 پس از ساخت پروژه می‌توان صف را از CLI بررسی کرد:
@@ -233,3 +253,24 @@ icarus-idea "ساخت دستیار فایل آفلاین" --system1-model MODEL_
 - کلید idempotency تضمین exactly-once ایجاد نمی‌کند؛ Handler و سرویس خارجی باید آن را رعایت کنند.
 - sandbox باید روی Debian 13 و دستگاه هدف آزمایش میدانی شود.
 - CI روی Python 3.10 و 3.12 اجرا می‌شود.
+
+
+### اتصال پنل کشویی به تاریخچهٔ اجرای Harness
+
+پنل کشویی ابتدا `GET /api/v3/tasks` را درخواست می‌کند و در صورت دریافت 404 از سرور قدیمی به `/api/v2/tasks` برمی‌گردد. در v3، هر کارت کار می‌تواند تاریخچهٔ metadata-only همان `task_id` را باز کند؛ فقط وضعیت اجرا، زمان، تعداد گام و نشانگرهای آزمون/بازبینی/CI نمایش داده می‌شوند. داده‌های خام اجرای Harness هرگز به DOM منتقل نمی‌شوند. منطق parser و انتخاب بخش‌ها با `pnpm test` در پوشهٔ `ui/` آزموده می‌شود.
+
+
+## Action Journal history in Task Companion
+
+The read-only task API v4 can optionally project metadata from the Personal Companion Action Journal. Configure the exact `Local LLM/Train Data/events/` root with `--action-journal-dir` or `ICARUS_ACTION_JOURNAL_DIR`; no path is inferred. The reader scans only `YYYY/MM/A-<uuid>.json` records, validates the v1 event envelope, and exposes only event ID, timestamp, event type, actor, outcome/approval state, and optional run/proposal IDs. Action names, summaries, targets, tool names, provider/model data, content hashes, and all raw action content remain private. API v1-v3 contracts are unchanged.
+
+
+## Provider health in Task Companion
+
+The Task Drawer can display a saved, privacy-bounded Coding Harness provider report without starting inference. Pass an explicit report file:
+
+~~~bash
+icarus-tasks --provider-health-report ~/.local/share/icarus/provider-health.json
+~~~
+
+or set ICARUS_PROVIDER_HEALTH_REPORT. The report is read-only and served separately at GET /api/v1/provider-health; Task API v1-v5 remain unchanged. The projection shows route enabled/kind/status and whether inference was explicitly probed, but never model names, endpoint URLs, credential sources, diagnostic messages, or generated response text. A v1 report is always labeled not_probed. The reader does not execute the provider doctor, contact model servers, or create task/event/training records.

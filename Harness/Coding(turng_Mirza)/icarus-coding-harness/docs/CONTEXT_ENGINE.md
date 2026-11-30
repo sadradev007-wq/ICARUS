@@ -93,3 +93,25 @@ for retrieved candidates rather than a full-repository vector database. Secret
 redaction is heuristic, not a guarantee. A remote provider receives the query
 and cache-miss source documents after heuristic redaction, so enable remote
 embedding only when the endpoint and data-sharing arrangement are trusted.
+
+
+## Semantic cache source freshness
+
+When semantic retrieval uses the optional vector cache, the result includes a
+privacy-bounded `semantic_cache.source_freshness` summary for the current
+bounded semantic candidate set:
+
+- `fresh`: every candidate has a matching cached document digest.
+- `stale`: at least one cached path exists but its redacted semantic document changed.
+- `partial`: some candidates have matching vectors and others have no cache entry.
+- `not_initialized` / `empty`: no usable cache entries exist yet.
+- `invalid`, `unavailable`, or `provider_mismatch`: the cache cannot be compared safely.
+
+The digest is computed from the exact path/role/language header and heuristically
+redacted, truncated document representation used for embedding—not from raw file
+bytes. The summary contains only candidate and count metadata; it never returns
+paths, digests, vectors, or source text. It performs no network request and does
+not mutate the cache. Because the candidate set is capped at 48 and varies by
+query, an unobserved cache entry is not treated as a deleted source file. Source
+deletion detection requires a separate complete-inventory pass and is not claimed
+by this diagnostic.

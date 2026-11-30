@@ -32,4 +32,80 @@ The Coding Harness command `icarus-harness doctor` checks the configured OpenAI-
 
 ## Four-route provider health
 
-The Coding Harness can inspect the Personal Companion `providers.local.json` file with `icarus-harness doctor --providers-config PATH`. It checks enabled routes only, skips disabled routes, and emits the versioned `provider-health.v1` report. This diagnostic is not a task run: it does not create files under `Train Data/tasks/` or `events/`, and it does not send inference requests. API keys remain environment-only and are never copied into the report. See the Coding Harness provider health schema and docs for the exact checks.
+The Coding Harness can inspect the Personal Companion `providers.local.json` file with `icarus-harness doctor --providers-config PATH`. The default check inspects enabled routes, skips disabled routes, and emits `provider-health.v1` without sending inference requests. The explicit `--probe-local-inference` option emits `provider-health.v2` and sends one bounded Chat Completions probe only to enabled local routes on loopback hosts. Neither mode creates files under `Train Data/tasks/` or `events/`; these are diagnostics, not task runs. API keys remain environment-only and are never copied into the report. See the Coding Harness provider health schema and docs for the exact checks.
+
+## Semantic cache source freshness
+
+The Coding Harness Context Engine may include a count-only
+`semantic_cache.source_freshness` summary in retrieval metadata. It compares
+the current bounded candidate documents with cached digests of the exact
+redacted semantic representation used for embedding. This is operational
+retrieval metadata only: it is not written as a task-run record or Action
+Journal event, and it contains no paths, digests, vectors, source text, model
+responses, endpoints, or credentials. The comparison is scoped to the current
+candidate set (at most 48 files) and does not infer that unobserved cache
+entries represent deleted source files.
+The freshness summary is captured before any cache write in that retrieval; a stale candidate may be refreshed during the same call.
+
+## Provider health report handoff
+
+A provider-doctor report can be saved separately and displayed in Task Companion:
+
+~~~bash
+icarus-harness doctor --providers-config "Harness/Tools/Personal Companion/config/providers.local.json" \
+  --output ~/.local/share/icarus/provider-health.json
+icarus-tasks --provider-health-report ~/.local/share/icarus/provider-health.json
+~~~
+
+The report file is operational diagnostics, not a Coding Harness task record. It must not be placed in Train Data/tasks/ or treated as a training example. Task Companion reads only a sanitized route-status projection and never sends a new network request. Provider-health.v1 confirms configuration/model-list connectivity only. The explicit `--probe-local-inference` option produces provider-health.v2 after bounded loopback-only inference checks; Task Companion projects only probe status and freshness, not response text.
+
+
+The `--output` option writes the diagnostic JSON atomically with restrictive
+permissions (mode `0600` on POSIX). It does not create a task-run record.
+Task Companion's `/api/v2/provider-health` projection reports whether the
+saved file is fresh (within 24 hours), stale, or has unknown freshness. The
+existing `/api/v1/provider-health` projection remains unchanged.
+
+## Semantic embedding health handoff
+
+The Coding Harness can explicitly test its separately configured semantic
+embedding endpoint and save a privacy-bounded report:
+
+~~~bash
+icarus-harness doctor --workspace /path/to/ICARUS --probe-embeddings \
+  --output ~/.local/share/icarus/embedding-health.json
+icarus-tasks --semantic-health-report ~/.local/share/icarus/embedding-health.json
+~~~
+
+Task Companion reads the report only through GET /api/v1/semantic-health.
+It shows the probe outcome, vector dimension count, report freshness, and
+whether the semantic cache is configured. cache_status=not_checked is
+intentional: the doctor does not read or write .icarus/context-index.json.
+The report never contains embedding inputs, vectors, model names, endpoints,
+credentials, or response bodies.
+
+Embedding health reports are operational diagnostics, not harness task-run
+records. They must not be copied into Train Data/tasks/ or treated as
+training examples. The probe sends one fixed synthetic token only when the
+operator explicitly enables --probe-embeddings; a disabled configuration
+does not contact an endpoint.
+
+
+## Semantic cache integrity diagnostics
+
+The Coding Harness can opt in to a read-only integrity check of the local
+semantic vector cache with `--probe-semantic-cache` alone. This cache-only
+mode derives the provider identity from local configuration, requires no API
+credential, and sends no network request. Adding `--probe-embeddings` is a
+separate opt-in that also sends one synthetic embedding request. The resulting
+`icarus.embedding-health.v2` report contains only the cache status, entry
+count, vector dimension count, and bounded index byte size. In cache-only
+mode `probe_status` is `skipped` and aggregate status is `warning`, because
+embedding connectivity was not tested. The report never contains cache paths,
+digests, vectors, source text, provider identity, model names, endpoints,
+credentials, or response bodies.
+
+Task Companion exposes this through `GET /api/v2/semantic-health` and
+keeps `GET /api/v1/semantic-health` unchanged. The cache inspection does not
+write to `.icarus/context-index.json` and does not create a task-run record.
+A structurally valid cache is not proof of semantic retrieval quality.

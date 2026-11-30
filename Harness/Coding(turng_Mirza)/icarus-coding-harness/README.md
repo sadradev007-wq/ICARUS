@@ -54,14 +54,15 @@ It never prints API-key values, follows endpoint redirects, sends Chat Completio
 
 Check the four Personal Companion routes from its local provider configuration:
 
-    icarus-harness doctor --providers-config "Harness/Tools/Personal Companion/config/providers.local.json"
+    icarus-harness doctor --providers-config "Harness/Tools/Personal Companion/config/providers.local.json" \
+      --output ~/.local/share/icarus/provider-health.json
 
 The command validates the complete four-route configuration and its safety invariants, then checks only enabled routes with bounded `GET /models` requests. Disabled routes are reported as skipped and are never contacted. API routes require their configured environment-variable credential; local routes use their configured key variable or the existing ICARUS_API_KEY/local fallback. The aggregate JSON report follows `schemas/provider-health.v1.schema.json`.
 
-The provider health check does not send Chat Completions requests, instantiate AgentRuntime, change provider settings, create Task Companion events, or write Local LLM task records. It refuses non-loopback plain HTTP and never includes credential values or configured URL paths in the report. A healthy model-list response does not prove inference compatibility.
+The default provider health check does not send Chat Completions requests, instantiate AgentRuntime, change provider settings, create Task Companion events, or write Local LLM task records. It refuses non-loopback plain HTTP and never includes credential values or configured URL paths in the report. A healthy model-list response does not prove inference compatibility.
 
 ## Local LLM task data
-Every completed or step-limited harness run creates a JSON record under Local LLM/Train Data/tasks/. Schema 1.1.0 records contain a stable run_id and, for Task Companion launches, the task_id. The same run_id is copied to the optional execution-feedback event; record_id remains the unique ID for the individual JSON file. Legacy 1.0.0 records remain supported. Records contain a redacted task prompt, final summary, status, step count, tool names, and test/review indicators. File contents, tool arguments, raw tool output, raw model messages, and environment variables are excluded. Capture is enabled by default; set ICARUS_TRAINING_DATA=0 to disable it. Records require human curation before being used as training examples. See Local LLM/README.md.
+Every completed or step-limited harness run creates a JSON record under Local LLM/Train Data/tasks/. Schema 1.1.0 records contain a stable run_id and, for Task Companion launches, the task_id. The same run_id is copied to the optional execution-feedback event; record_id remains the unique ID for the individual JSON file. Legacy 1.0.0 task summaries remain supported, including their existing bounded CI/review metadata and both privacy-policy variants. New 1.1.0 records contain a redacted task prompt, final summary, status, step count, tool names, and test/review indicators; file contents, tool arguments, raw tool output, raw model messages, and environment variables are excluded. A compact privacy-policy variant exists in one historical 1.0.0 record and does not explicitly carry a raw-tool-output flag, so historical records still require human curation. Capture is enabled by default; set ICARUS_TRAINING_DATA=0 to disable it. The writer validates each payload against the supported record contract before opening the output directory. CI also validates every checked-in task JSON file to catch historical schema drift. Records require human curation before being used as training examples. See Local LLM/README.md.
 
 On POSIX systems, the writer opens each directory component with no-follow flags and creates/renames files relative to the pinned directory descriptor. This prevents a path swap from redirecting a record write through a symlink. Capture fails closed on platforms without POSIX directory-descriptor support; a telemetry failure does not fail the coding run.
 
@@ -91,7 +92,6 @@ The integration test starts a deterministic OpenAI-compatible HTTP fixture on lo
 
 
 If stdin reaches EOF or raises an input error at the optional Task Companion feedback prompt, ICARUS treats that prompt as a decline, does not write an event, and still prints the completed run's JSON result and exit status.
-
 
 ## Optional semantic context retrieval
 
@@ -133,3 +133,90 @@ from the configured environment variable. Configure only an endpoint you trust:
 source text, after heuristic secret redaction, is sent to that endpoint. The
 redactor is not a complete secret scanner. No embedding endpoint is contacted
 when semantic retrieval is disabled.
+
+### Semantic cache source freshness
+
+Semantic retrieval reports whether its current bounded candidate documents are
+fresh, stale, partially cached, or not yet indexed. The comparison uses the same
+redacted semantic-document digest as vector reuse and exposes counts only—never
+paths, hashes, vectors, or source text. It is read-only and does not contact the
+embedding endpoint. The 48-document candidate cap means this diagnostic does
+not infer that cache entries outside the current query's candidate set are deleted.
+The freshness result is captured before any cache write in that retrieval; stale candidates may be refreshed during the same call.
+
+### Saving provider-doctor reports
+
+Both `icarus-harness doctor --workspace .` and the four-route
+`--providers-config` form accept `--output PATH`. The JSON report is still
+printed to stdout and is also saved atomically to the requested path. The
+parent directory must already exist. The destination file is created with
+mode `0600` on POSIX systems; a failed serialization or write leaves an
+existing report untouched. The command refuses to overwrite the input
+provider or workspace configuration. A valid diagnostic report with
+`status: "error"` is still saved before the command exits with code 2.
+
+
+### Explicit local inference probe
+
+For a four-route report only, `--probe-local-inference` opts in to one bounded, tool-free Chat Completions request for each enabled local route. The model must first appear in `GET /models`, and the Chat Completions host must be loopback (`localhost` or a loopback IP). API and disabled routes are never probed; redirects are not followed and response bodies are capped at 1 MiB. Combine the flag with `--output PATH` to atomically save the v2 report. Task Companion reads the report and exposes only probe status and freshness, never the response text or credentials. This is a diagnostic smoke test, not AgentRuntime activation or a task-run record.
+
+## Semantic embedding diagnostics
+
+The optional semantic embedding provider is configured in .icarus/config.json
+and remains disabled by default. To explicitly test it:
+
+    icarus-harness doctor --workspace . --probe-embeddings \
+      --output ~/.local/share/icarus/embedding-health.json
+
+If enabled, this sends one fixed synthetic input to the configured
+OpenAI-compatible /embeddings endpoint. Remote HTTPS is permitted only when
+allow_remote=true and the configured environment credential is present.
+The report stores the probe outcome and vector dimension count only; it does
+not store the input, vector, endpoint, model name, credentials, or response.
+The semantic cache is not read or written by this diagnostic and is reported
+as configured-but-not-checked when enabled.
+
+This is a diagnostic, not an AgentRuntime task. It does not create a JSON file
+under Local LLM/Train Data/tasks/ or an Action Journal event. The agent
+runtime kill switch remains closed.
+
+
+## Read-only semantic cache integrity probe
+
+The semantic embedding doctor can inspect the local vector cache independently
+of an embedding endpoint request:
+
+```bash
+# Cache-only: reads the existing local index and makes no network request.
+icarus-harness doctor --workspace /path/to/ICARUS --probe-semantic-cache \
+  --output ~/.local/share/icarus/embedding-health.json
+
+# Optional combined check: also sends one synthetic embedding request.
+icarus-harness doctor --workspace /path/to/ICARUS --probe-embeddings \
+  --probe-semantic-cache --output ~/.local/share/icarus/embedding-health.json
+```
+
+`--probe-semantic-cache` is independently opt-in. By itself, it derives the
+credential-free provider identity from local configuration and inspects only
+the existing cache; it does not require an API-key environment variable or
+send a network request. `--probe-embeddings` is a separate opt-in. Combining
+both flags performs both checks. In cache-only mode `probe_status` is
+`skipped`, so the aggregate report remains `warning` even when the cache is
+structurally valid: embedding connectivity was not tested.
+
+Cache inspection opens the existing `.icarus/context-index.json` through
+no-follow directory/file descriptors, validates its bounded envelope and all
+entries, and does not create the cache directory or lock file. Atomic cache
+replacement means the reader sees one complete old or new index without
+taking the writer lock.
+
+Report v2 distinguishes `not_initialized`, `empty`, `valid`, `invalid`,
+`unavailable`, and `provider_mismatch`. Only entry count, vector dimension
+count, and index byte size are exposed. Paths, hashes, vectors, source text,
+provider identity, endpoint, model name, credentials, and raw errors remain
+private. `valid` confirms structural consistency only; it does not verify
+semantic quality or compare cached digests with current workspace files.
+
+The diagnostic never invokes AgentRuntime, TaskDatasetWriter, Action Journal,
+or the Task Companion mutation paths. It is not a task-run record or training
+example.
