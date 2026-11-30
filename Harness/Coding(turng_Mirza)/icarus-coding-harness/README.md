@@ -133,3 +133,14 @@ from the configured environment variable. Configure only an endpoint you trust:
 source text, after heuristic secret redaction, is sent to that endpoint. The
 redactor is not a complete secret scanner. No embedding endpoint is contacted
 when semantic retrieval is disabled.
+
+
+### Semantic cache source freshness
+
+Semantic retrieval reports whether its current bounded candidate documents are
+fresh, stale, partially cached, or not yet indexed. The comparison uses the same
+redacted semantic-document digest as vector reuse and exposes counts only—never
+paths, hashes, vectors, or source text. It is read-only and does not contact the
+embedding endpoint. The 48-document candidate cap means this diagnostic does
+not infer that cache entries outside the current query's candidate set are deleted.
+The freshness result is captured before any cache write in that retrieval; stale candidates may be refreshed during the same call.

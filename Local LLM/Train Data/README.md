@@ -23,3 +23,14 @@ Capture can be disabled by the user. Export and deletion controls are part of th
 ## Proposal and approval correlation
 
 Personal Companion AI proposal and decision events share a server-issued `proposal_id` (`P-` plus 32 lowercase hexadecimal characters). The ID is held in a short-lived in-memory approval registry for 15 minutes and is consumed by the first approval or rejection. The action-event schema permits this optional field so the Local LLM activity journal can join the original proposal to the user decision without storing the task text, raw prompt, or model messages. This action journal is separate from the Coding Harness one-record-per-run dataset; legacy Coding Harness agents remain quarantined.
+
+
+## Retrieval diagnostics are not task records
+
+Semantic-cache source-freshness summaries are ephemeral Context Engine
+diagnostics, not Coding Harness runs, Action Journal events, or training
+examples. They must never be copied into `tasks/` or `events/`. Only the
+versioned `TaskDatasetWriter` creates one task JSON file for an actual
+completed or step-limited AgentRuntime run; diagnostic commands and retrieval
+metadata do not create dataset records.
+The freshness counts are a pre-write snapshot from the same cache read used for vector reuse; a stale item may be refreshed during that retrieval.

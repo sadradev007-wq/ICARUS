@@ -237,6 +237,8 @@ class ContextEngineTests(unittest.TestCase):
         first = engine.retrieve("parse_input parser normalization")
         self.assertEqual(first["retrieval_mode"], "hybrid")
         self.assertEqual(first["semantic_cache"]["writes"], 5)
+        self.assertEqual(first["semantic_cache"]["source_freshness"]["status"], "not_initialized")
+        self.assertEqual(first["semantic_cache"]["source_freshness"]["missing_count"], 5)
         self.assertFalse(first["read_only"])
         self.assertTrue(first["source_read_only"])
 
@@ -244,6 +246,8 @@ class ContextEngineTests(unittest.TestCase):
         self.assertEqual(len(provider.calls[1]), 1)
         self.assertEqual(second["semantic_cache"]["hits"], 5)
         self.assertEqual(second["semantic_cache"]["writes"], 0)
+        self.assertEqual(second["semantic_cache"]["source_freshness"]["status"], "fresh")
+        self.assertEqual(second["semantic_cache"]["source_freshness"]["fresh_count"], 5)
         self.assertTrue(second["read_only"])
 
         self.write("src/helper.py", "def normalize(value):\n    return value.lower()\n")
@@ -252,6 +256,13 @@ class ContextEngineTests(unittest.TestCase):
         self.assertEqual(third["semantic_cache"]["hits"], 4)
         self.assertEqual(third["semantic_cache"]["misses"], 1)
         self.assertEqual(third["semantic_cache"]["writes"], 1)
+        self.assertEqual(third["semantic_cache"]["source_freshness"]["status"], "stale")
+        self.assertEqual(third["semantic_cache"]["source_freshness"]["stale_count"], 1)
+
+        fourth = engine.retrieve("parse_input parser normalization")
+        self.assertEqual(len(provider.calls[3]), 1)
+        self.assertEqual(fourth["semantic_cache"]["source_freshness"]["status"], "fresh")
+        self.assertEqual(fourth["semantic_cache"]["source_freshness"]["stale_count"], 0)
 
         stored = (self.root / ".icarus" / "context-index.json").read_text(encoding="utf-8")
         self.assertNotIn("return value.lower()", stored)
