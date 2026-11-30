@@ -1,0 +1,369 @@
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from pathlib import Path
+from typing import Any, Iterable, Optional
+
+from .config import IcarusSettings, atomic_write_json, atomic_write_text, utc_now_iso
+
+
+SCHEMA_SQL = """
+PRAGMA journal_mode = WAL;
+PRAGMA synchronous = NORMAL;
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS kv_settings (
+    key TEXT PRIMARY KEY,
+    value_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS tasks (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    priority TEXT NOT NULL DEFAULT 'normal',
+    status TEXT NOT NULL DEFAULT 'inbox',
+    due_at TEXT,
+    scheduled_start TEXT,
+    scheduled_end TEXT,
+    estimated_minutes INTEGER NOT NULL DEFAULT 30,
+    project_id TEXT,
+    parent_id TEXT,
+    dag_node_id TEXT,
+    source TEXT NOT NULL DEFAULT 'user',
+    local_only INTEGER NOT NULL DEFAULT 0,
+    taxonomy_domain_id TEXT,
+    taxonomy_topic_id TEXT,
+    tags_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    completed_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS execution_events (
+    event_id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL,
+    run_id TEXT,
+    run_status TEXT NOT NULL,
+    proposed_status TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS projects_dag (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    goal TEXT NOT NULL,
+    local_only INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'active',
+    nodes_json TEXT NOT NULL DEFAULT '[]',
+    edges_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS memories (
+    id TEXT PRIMARY KEY,
+    scope TEXT NOT NULL DEFAULT 'global',
+    project_id TEXT,
+    category TEXT NOT NULL DEFAULT 'fact',
+    content TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'auto',
+    local_only INTEGER NOT NULL DEFAULT 0,
+    taxonomy_domain_id TEXT,
+    taxonomy_topic_id TEXT,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS knowledge_docs (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    path_or_url TEXT NOT NULL DEFAULT '',
+    doc_type TEXT NOT NULL DEFAULT 'markdown',
+    project_id TEXT,
+    local_only INTEGER NOT NULL DEFAULT 0,
+    content TEXT NOT NULL,
+    taxonomy_domain_id TEXT,
+    taxonomy_topic_id TEXT,
+    tags_json TEXT NOT NULL DEFAULT '[]',
+    vector_json TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_fts USING fts5(
+    doc_id UNINDEXED,
+    title,
+    content,
+    tags
+);
+
+CREATE TABLE IF NOT EXISTS conversations (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    project_id TEXT,
+    local_only INTEGER NOT NULL DEFAULT 0,
+    persona_mode TEXT NOT NULL DEFAULT 'critical_advisor',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS calendar_events (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    start_at TEXT NOT NULL,
+    end_at TEXT NOT NULL,
+    task_id TEXT,
+    source TEXT NOT NULL DEFAULT 'icarus',
+    external_id TEXT,
+    is_focus_block INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS router_providers (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    tier INTEGER NOT NULL DEFAULT 1,
+    protocol TEXT NOT NULL DEFAULT 'openai',
+    base_url TEXT NOT NULL,
+    api_key_env TEXT NOT NULL DEFAULT '',
+    api_keys_json TEXT NOT NULL DEFAULT '[]',
+    models_json TEXT NOT NULL DEFAULT '[]',
+    is_local INTEGER NOT NULL DEFAULT 0,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    daily_quota_tokens INTEGER NOT NULL DEFAULT 1000000,
+    used_tokens_today INTEGER NOT NULL DEFAULT 0,
+    cooldown_until TEXT,
+    priority_order INTEGER NOT NULL DEFAULT 10,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS swarm_runs (
+    id TEXT PRIMARY KEY,
+    goal TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'running',
+    master_agent TEXT NOT NULL DEFAULT 'Supervisor',
+    project_id TEXT,
+    local_only INTEGER NOT NULL DEFAULT 0,
+    total_spawned INTEGER NOT NULL DEFAULT 0,
+    total_destroyed INTEGER NOT NULL DEFAULT 0,
+    active_subagents INTEGER NOT NULL DEFAULT 0,
+    current_step INTEGER NOT NULL DEFAULT 0,
+    total_steps INTEGER NOT NULL DEFAULT 1,
+    state_checkpoint_json TEXT NOT NULL DEFAULT '{}',
+    final_synthesis TEXT NOT NULL DEFAULT '',
+    tokens_saved_rtk INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ephemeral_agents (
+    id TEXT PRIMARY KEY,
+    swarm_run_id TEXT NOT NULL,
+    parent_master TEXT NOT NULL,
+    role TEXT NOT NULL,
+    micro_task TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'spawned',
+    result_summary TEXT NOT NULL DEFAULT '',
+    spawned_at TEXT NOT NULL,
+    destroyed_at TEXT,
+    FOREIGN KEY (swarm_run_id) REFERENCES swarm_runs(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS checkpoints (
+    id TEXT PRIMARY KEY,
+    label TEXT NOT NULL,
+    tier TEXT NOT NULL DEFAULT 'YELLOW',
+    action_type TEXT NOT NULL,
+    target_path TEXT,
+    backup_payload_json TEXT NOT NULL DEFAULT '{}',
+    undone INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS approvals (
+    id TEXT PRIMARY KEY,
+    tier TEXT NOT NULL,
+    action_type TEXT NOT NULL,
+    title TEXT NOT NULL,
+    risk_summary TEXT NOT NULL,
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    challenge_token TEXT,
+    step_count_required INTEGER NOT NULL DEFAULT 1,
+    steps_confirmed INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT NOT NULL,
+    decided_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS mcp_servers (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    transport TEXT NOT NULL DEFAULT 'stdio',
+    command_or_url TEXT NOT NULL,
+    args_json TEXT NOT NULL DEFAULT '[]',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    discovered_tools_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS cron_jobs (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    schedule_expr TEXT NOT NULL,
+    job_type TEXT NOT NULL,
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    last_run_at TEXT,
+    next_run_hint TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS lessons_evolution (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL DEFAULT 'skill_lesson',
+    title TEXT NOT NULL,
+    content TEXT NOT NULL,
+    target_module TEXT,
+    proposed_diff TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS audit_journal (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id TEXT NOT NULL UNIQUE,
+    prev_hash TEXT NOT NULL,
+    entry_hash TEXT NOT NULL,
+    action_type TEXT NOT NULL,
+    tier TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS task_playbooks (
+    task_id TEXT PRIMARY KEY,
+    verdict TEXT NOT NULL,
+    verdict_label TEXT NOT NULL,
+    lane TEXT NOT NULL,
+    confidence INTEGER NOT NULL DEFAULT 90,
+    rationale TEXT NOT NULL,
+    steps_json TEXT NOT NULL DEFAULT '[]',
+    can_auto_agent INTEGER NOT NULL DEFAULT 0,
+    evidence_stage TEXT NOT NULL DEFAULT 'Plan · not run',
+    agent_output TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS todo_checklists (
+    session_key TEXT PRIMARY KEY,
+    items_json TEXT NOT NULL DEFAULT '[]',
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS hermes_skills (
+    id TEXT PRIMARY KEY,
+    slug TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'general',
+    description TEXT NOT NULL DEFAULT '',
+    body_md TEXT NOT NULL DEFAULT '',
+    usage_count INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+"""
+
+
+class IcarusDB:
+    """Thread-safe SQLite (WAL + FTS5) unified data store with transparent Markdown/JSON exports."""
+
+    def __init__(self, settings: IcarusSettings) -> None:
+        self.settings = settings
+        self.settings.ensure_dirs()
+        self._lock = threading.RLock()
+        self._conn = sqlite3.connect(str(self.settings.db_path), check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        with self._lock:
+            self._conn.executescript(SCHEMA_SQL)
+            self._conn.commit()
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
+    def execute(self, sql: str, params: Iterable[Any] = ()) -> sqlite3.Cursor:
+        with self._lock:
+            cur = self._conn.execute(sql, tuple(params))
+            self._conn.commit()
+            return cur
+
+    def query_all(self, sql: str, params: Iterable[Any] = ()) -> list[dict[str, Any]]:
+        with self._lock:
+            cur = self._conn.execute(sql, tuple(params))
+            return [dict(r) for r in cur.fetchall()]
+
+    def query_one(self, sql: str, params: Iterable[Any] = ()) -> Optional[dict[str, Any]]:
+        with self._lock:
+            cur = self._conn.execute(sql, tuple(params))
+            row = cur.fetchone()
+            return dict(row) if row else None
+
+    def get_setting(self, key: str, default: Any = None) -> Any:
+        row = self.query_one("SELECT value_json FROM kv_settings WHERE key = ?", (key,))
+        if not row:
+            return default
+        try:
+            return json.loads(row["value_json"])
+        except json.JSONDecodeError:
+            return default
+
+    def set_setting(self, key: str, value: Any) -> None:
+        self.execute(
+            """
+            INSERT INTO kv_settings (key, value_json, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at
+            """,
+            (key, json.dumps(value, ensure_ascii=False), utc_now_iso()),
+        )
+
+    def export_snapshots(self) -> dict[str, str]:
+        """Export human-readable Markdown & JSON mirrors of tasks, memories, and knowledge."""
+        tasks = self.query_all("SELECT * FROM tasks ORDER BY updated_at DESC")
+        memories = self.query_all("SELECT * FROM memories WHERE active = 1 ORDER BY updated_at DESC")
+        tasks_json_path = self.settings.exports_dir / "tasks" / "tasks_snapshot.json"
+        memories_md_path = self.settings.exports_dir / "memories" / "MEMORIES.md"
+
+        atomic_write_json(tasks_json_path, {"exported_at": utc_now_iso(), "tasks": tasks})
+
+        lines = ["# حافظهٔ بلندمدت و استراتژیک ایکاروس (ICARUS Memory Vault)", ""]
+        for m in memories:
+            scope_lbl = f"[{m['scope']}]" if not m.get("project_id") else f"[{m['scope']}:{m['project_id']}]"
+            priv = " 🔒(فقط محلی)" if m.get("local_only") else ""
+            lines.append(f"- **{scope_lbl}** ({m['category']}){priv}: {m['content']}  _(ثبت: {m['created_at']})_")
+        atomic_write_text(memories_md_path, "\n".join(lines) + "\n")
+        return {
+            "tasks_json": str(tasks_json_path),
+            "memories_markdown": str(memories_md_path),
+        }
