@@ -279,6 +279,195 @@ class SemanticVectorCache:
             "entries": entries,
         }
 
+    def inspect(self) -> dict[str, int | str | None]:
+        """Validate cache integrity without creating, locking, or modifying it."""
+        unavailable = {
+            "status": "unavailable",
+            "entry_count": None,
+            "vector_dimensions": None,
+            "index_bytes": None,
+        }
+        not_initialized = {
+            "status": "not_initialized",
+            "entry_count": 0,
+            "vector_dimensions": None,
+            "index_bytes": None,
+        }
+        try:
+            directory_fd = self._open_directory(create=False)
+        except SemanticIndexError:
+            return unavailable
+        if directory_fd is None:
+            return not_initialized
+
+        file_fd = None
+        raw = b""
+        try:
+            try:
+                file_fd = os.open(
+                    _INDEX_NAME,
+                    os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0),
+                    dir_fd=directory_fd,
+                )
+            except FileNotFoundError:
+                return not_initialized
+            except OSError:
+                return unavailable
+
+            metadata = os.fstat(file_fd)
+            if (
+                not stat.S_ISREG(metadata.st_mode)
+                or stat.S_IMODE(metadata.st_mode) & 0o077
+                or metadata.st_nlink != 1
+                or metadata.st_size > _MAX_INDEX_BYTES
+            ):
+                return {
+                    "status": "invalid",
+                    "entry_count": None,
+                    "vector_dimensions": None,
+                    "index_bytes": None,
+                }
+
+            chunks = []
+            remaining = _MAX_INDEX_BYTES + 1
+            while remaining > 0:
+                chunk = os.read(file_fd, min(65536, remaining))
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                remaining -= len(chunk)
+            raw = b"".join(chunks)
+            if len(raw) > _MAX_INDEX_BYTES:
+                return {
+                    "status": "invalid",
+                    "entry_count": None,
+                    "vector_dimensions": None,
+                    "index_bytes": None,
+                }
+        except OSError:
+            return unavailable
+        finally:
+            if file_fd is not None:
+                os.close(file_fd)
+            os.close(directory_fd)
+
+        def unique_object(pairs):
+            result = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError("duplicate cache key")
+                result[key] = value
+            return result
+
+        try:
+            payload = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object)
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
+            return {
+                "status": "invalid",
+                "entry_count": None,
+                "vector_dimensions": None,
+                "index_bytes": None,
+            }
+
+        expected_keys = {"schema_version", "provider_key", "dimension", "sequence", "entries"}
+        if (
+            not isinstance(payload, dict)
+            or set(payload) != expected_keys
+            or type(payload.get("schema_version")) is not int
+            or payload["schema_version"] != _SCHEMA_VERSION
+            or not isinstance(payload.get("provider_key"), str)
+            or not 1 <= len(payload.get("provider_key", "")) <= 128
+            or not isinstance(payload.get("entries"), dict)
+            or len(payload["entries"]) > _MAX_ENTRIES
+        ):
+            return {
+                "status": "invalid",
+                "entry_count": None,
+                "vector_dimensions": None,
+                "index_bytes": None,
+            }
+
+        dimension = payload["dimension"]
+        sequence = payload["sequence"]
+        if (
+            (dimension is not None and (
+                type(dimension) is not int or not 1 <= dimension <= _MAX_VECTOR_DIMENSIONS
+            ))
+            or type(sequence) is not int
+            or sequence < 0
+        ):
+            return {
+                "status": "invalid",
+                "entry_count": None,
+                "vector_dimensions": None,
+                "index_bytes": None,
+            }
+
+        entries = payload["entries"]
+        max_sequence = 0
+        for path, record in entries.items():
+            if (
+                not self._valid_path(path)
+                or not isinstance(record, dict)
+                or set(record) != {"sha256", "vector", "sequence"}
+            ):
+                return {
+                    "status": "invalid",
+                    "entry_count": None,
+                    "vector_dimensions": None,
+                    "index_bytes": None,
+                }
+            digest = record["sha256"]
+            vector = self._vector(record["vector"])
+            item_sequence = record["sequence"]
+            if (
+                not isinstance(digest, str)
+                or len(digest) != 64
+                or any(ch not in "0123456789abcdef" for ch in digest)
+                or vector is None
+                or dimension is None
+                or len(vector) != dimension
+                or type(item_sequence) is not int
+                or item_sequence < 1
+                or item_sequence > sequence
+            ):
+                return {
+                    "status": "invalid",
+                    "entry_count": None,
+                    "vector_dimensions": None,
+                    "index_bytes": None,
+                }
+            max_sequence = max(max_sequence, item_sequence)
+
+        if max_sequence > sequence or (not entries and (dimension is not None or sequence != 0)):
+            return {
+                "status": "invalid",
+                "entry_count": None,
+                "vector_dimensions": None,
+                "index_bytes": None,
+            }
+
+        if payload["provider_key"] != self.provider_key:
+            return {
+                "status": "provider_mismatch",
+                "entry_count": None,
+                "vector_dimensions": None,
+                "index_bytes": None,
+            }
+        if not entries:
+            return {
+                "status": "empty",
+                "entry_count": 0,
+                "vector_dimensions": None,
+                "index_bytes": len(raw),
+            }
+        return {
+            "status": "valid",
+            "entry_count": len(entries),
+            "vector_dimensions": dimension,
+            "index_bytes": len(raw),
+        }
+
     def _get_many_with_freshness(
         self,
         document_digests: dict[str, str],
@@ -304,17 +493,14 @@ class SemanticVectorCache:
                 continue
             valid_digests[path] = digest
 
-        try:
-            directory_fd = self._open_directory(create=False)
-            if directory_fd is None:
-                state = self._empty_state(self.provider_key, "not_initialized")
-            else:
-                try:
-                    state = self._read_state(directory_fd)
-                finally:
-                    os.close(directory_fd)
-        except SemanticIndexError:
-            raise
+        directory_fd = self._open_directory(create=False)
+        if directory_fd is None:
+            state = self._empty_state(self.provider_key, "not_initialized")
+        else:
+            try:
+                state = self._read_state(directory_fd)
+            finally:
+                os.close(directory_fd)
 
         cache_status = state["status"]
         entries = state["entries"]

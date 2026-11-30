@@ -15,6 +15,8 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from .task_companion import TaskStore
+from .provider_health import ProviderHealthReader
+from .semantic_health import SemanticHealthReader
 
 PRIORITY_LABELS = {
     "critical": "بحرانی",
@@ -51,9 +53,50 @@ def _valid_run_id(value: Any) -> bool:
     )
 
 
+def _build_execution_timeline(
+    runs: list[dict[str, Any]], action_events: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Merge safe run/action projections without implying causal ordering."""
+    entries: list[dict[str, Any]] = []
+    for run in runs:
+        verification = run["verification"]
+        entries.append({
+            "source": "coding_harness", "source_id": run["record_id"],
+            "created_at": run["created_at"], "event_type": "task_run",
+            "status": run["status"], "actor": "harness",
+            "run_id": run.get("run_id"), "proposal_id": None,
+            "steps": run["steps"],
+            "tests_reported": verification["tests_reported"],
+            "review_status": verification["review_status"],
+            "ci_status": verification.get("ci_status"),
+            "approval_status": None, "approved_by": None,
+        })
+    for event in action_events:
+        entries.append({
+            "source": "action_journal", "source_id": event["event_id"],
+            "created_at": event["created_at"], "event_type": event["event_type"],
+            "status": event["outcome_status"], "actor": event["actor"],
+            "run_id": event.get("run_id"), "proposal_id": event.get("proposal_id"),
+            "steps": None, "tests_reported": None, "review_status": None,
+            "ci_status": None, "approval_status": event["approval_status"],
+            "approved_by": event["approved_by"],
+        })
+
+    def sort_key(entry: dict[str, Any]) -> tuple[datetime, int, str]:
+        timestamp = datetime.fromisoformat(entry["created_at"].replace("Z", "+00:00"))
+        if timestamp.tzinfo is None:
+            raise ValueError("timeline timestamps must include a timezone")
+        source_order = 1 if entry["source"] == "action_journal" else 0
+        return timestamp.astimezone(timezone.utc), source_order, entry["source_id"]
+
+    # Newest first; ties are deterministic. This is a display order, not a causal claim.
+    entries.sort(key=sort_key, reverse=True)
+    return entries[:15]
+
+
 def _task_api_payload(store: TaskStore, *, version: int = 1) -> dict[str, Any]:
     """Build a versioned, read-only snapshot for local ICARUS surfaces."""
-    if version not in {1, 2}:
+    if version not in {1, 2, 3, 4, 5}:
         raise ValueError("Unsupported Task Companion API version")
     tasks = store.list_tasks()
     events = store.pending_execution_events()
@@ -76,11 +119,11 @@ def _task_api_payload(store: TaskStore, *, version: int = 1) -> dict[str, Any]:
             "run_status": event["run_status"], "proposed_status": event["proposed_status"],
             "summary": event["summary"], "created_at": event["created_at"],
         }
-        # v1 remains unchanged for strict legacy consumers. v2 exposes valid correlation IDs.
-        if version == 2 and _valid_run_id(event.get("run_id")):
+        # v1 remains unchanged for strict legacy consumers. v2+ exposes valid correlation IDs.
+        if version >= 2 and _valid_run_id(event.get("run_id")):
             public_event["run_id"] = event["run_id"]
         public_events.append(public_event)
-    return {
+    payload = {
         "schema": f"icarus.task-api.v{version}",
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "tasks": public_tasks, "pending_execution_events": public_events,
@@ -90,12 +133,77 @@ def _task_api_payload(store: TaskStore, *, version: int = 1) -> dict[str, Any]:
             "pending_execution_events": len(public_events),
         },
     }
+    if version >= 3:
+        history = store.execution_history_for_tasks(
+            [task["id"] for task in public_tasks], limit_per_task=5
+        )
+        by_task = [
+            {"task_id": task["id"], "runs": history.get(task["id"], [])}
+            for task in public_tasks
+        ]
+        payload["task_run_history"] = {
+            "status": "configured" if store.training_data_dir is not None else "not_configured",
+            "by_task": by_task,
+        }
+        payload["counts"]["task_run_records"] = sum(
+            len(item["runs"]) for item in by_task
+        )
+    if version >= 4:
+        action_history = store.action_history_for_tasks(
+            [task["id"] for task in public_tasks], limit_per_task=10
+        )
+        by_task = [
+            {"task_id": task["id"], "events": action_history.get(task["id"], [])}
+            for task in public_tasks
+        ]
+        payload["action_history"] = {
+            "status": "configured" if store.action_journal_dir is not None else "not_configured",
+            "by_task": by_task,
+        }
+        payload["counts"]["action_journal_events"] = sum(
+            len(item["events"]) for item in by_task
+        )
+    if version == 5:
+        timeline_by_task = []
+        for task in public_tasks:
+            task_id = task["id"]
+            entries = _build_execution_timeline(
+                history.get(task_id, []), action_history.get(task_id, [])
+            )
+            timeline_by_task.append({"task_id": task_id, "entries": entries})
+        configured_sources = sum((
+            store.training_data_dir is not None,
+            store.action_journal_dir is not None,
+        ))
+        timeline_status = (
+            "configured" if configured_sources == 2 else
+            "partial" if configured_sources == 1 else "not_configured"
+        )
+        payload["execution_timeline"] = {
+            "status": timeline_status, "by_task": timeline_by_task,
+        }
+        payload["counts"]["timeline_entries"] = sum(
+            len(item["entries"]) for item in timeline_by_task
+        )
+    return payload
 
 def _page(store: TaskStore, token: str, *, message: str = "",
           error: str = "", values: dict[str, str] | None = None) -> str:
     values = values or {}
     tasks = store.list_tasks(include_closed=True)
     events = store.pending_execution_events()
+    history_by_task = (
+        store.execution_history_for_tasks(
+            [task["id"] for task in tasks], limit_per_task=3
+        )
+        if store.training_data_dir is not None else {}
+    )
+    action_history_by_task = (
+        store.action_history_for_tasks(
+            [task["id"] for task in tasks], limit_per_task=5
+        )
+        if store.action_journal_dir is not None else {}
+    )
     event_rows = []
     for event in events:
         event_id = _e(event.get("event_id"))
@@ -129,13 +237,87 @@ def _page(store: TaskStore, token: str, *, message: str = "",
         status = STATUS_LABELS.get(task["status"], task["status"])
         due = task.get("due_at") or "بدون موعد"
         project = task.get("project_id") or "بدون پروژه"
+        runs = history_by_task.get(task["id"], [])
+        history_markup = ""
+        if store.training_data_dir is not None:
+            history_items = []
+            for run in runs:
+                verification = run["verification"]
+                run_id = run.get("run_id")
+                run_reference = (
+                    f'<code dir="ltr">{_e(run_id)}</code>'
+                    if run_id else "اجرای تاریخی؛ شناسهٔ run ثبت نشده است"
+                )
+                run_status = {
+                    "completed": "تکمیل‌شده",
+                    "step_limit": "توقف در سقف گام‌ها",
+                    "error": "خطا",
+                }.get(run["status"], run["status"])
+                test_status = (
+                    "آزمون گزارش شد" if verification["tests_reported"]
+                    else "آزمون گزارش نشده"
+                )
+                ci_status = verification.get("ci_status")
+                ci_label = f" · CI: {_e(ci_status)}" if ci_status else ""
+                history_items.append(
+                    '<li><strong>' + _e(run_status) + '</strong> · ' +
+                    _e(run["created_at"]) + ' · ' + _e(str(run["steps"])) +
+                    ' گام · ' + _e(test_status) + ' · بازبینی: ' +
+                    _e(verification["review_status"]) + ci_label +
+                    '<br>شناسهٔ اجرا: ' + run_reference + '</li>'
+                )
+            history_body = (
+                "<ul>" + "".join(history_items) + "</ul>"
+                if history_items else '<p class="muted">اجرای ثبت‌شده‌ای برای این کار پیدا نشد.</p>'
+            )
+            history_markup = (
+                f'<details class="run-history"><summary>تاریخچهٔ اجرای Coding Harness ({len(runs)})</summary>'
+                + history_body + "</details>"
+            )
+        action_events = action_history_by_task.get(task["id"], [])
+        action_history_markup = ""
+        if store.action_journal_dir is not None:
+            event_items = []
+            event_labels = {
+                "user_request": "درخواست کاربر", "assistant_decision": "تصمیم دستیار",
+                "tool_started": "شروع ابزار", "tool_finished": "پایان ابزار",
+                "mutation_proposed": "پیشنهاد تغییر", "mutation_applied": "اعمال تغییر",
+                "approval_granted": "تأیید کاربر", "approval_denied": "رد کاربر",
+                "checkpoint_created": "ایجاد نقطهٔ بازگشت", "rollback_applied": "بازگردانی",
+                "task_changed": "تغییر کار", "calendar_changed": "تغییر تقویم",
+                "provider_selected": "انتخاب مدل", "error": "خطا", "response_completed": "پاسخ نهایی",
+            }
+            for item in action_events:
+                event_label = event_labels.get(item["event_type"], item["event_type"])
+                identifiers = [f'<code dir="ltr">{_e(item["event_id"])}</code>']
+                if item.get("run_id"):
+                    identifiers.append(f'اجرا: <code dir="ltr">{_e(item["run_id"])}</code>')
+                if item.get("proposal_id"):
+                    identifiers.append(f'پیشنهاد: <code dir="ltr">{_e(item["proposal_id"])}</code>')
+                event_items.append(
+                    '<li><strong>' + _e(event_label) + '</strong> · ' +
+                    _e(item["created_at"]) + ' · ' + _e(item["actor"]) +
+                    ' · نتیجه: ' + _e(item["outcome_status"]) +
+                    ' · تأیید: ' + _e(item["approval_status"]) +
+                    ' · ثبت‌کنندهٔ تأیید: ' + _e(item["approved_by"]) +
+                    '<br>' + ' · '.join(identifiers) + '</li>'
+                )
+            event_body = (
+                "<ul>" + "".join(event_items) + "</ul>"
+                if event_items else '<p class="muted">رویداد عملیاتی ثبت‌شده‌ای برای این کار پیدا نشد.</p>'
+            )
+            action_history_markup = (
+                f'<details class="run-history action-history"><summary>تاریخچهٔ Action Journal ({len(action_events)})</summary>'
+                + event_body + "</details>"
+            )
         rows.append(
             '<article class="task">'
             '<div class="task-title"><div><h3>' + _e(task["title"]) + '</h3>'
             '<p>' + _e(task.get("description")) + '</p></div>'
             '<span class="priority ' + _e(task["priority"]) + '">' + _e(priority) + '</span></div>'
             '<div class="meta"><span>' + _e(status) + '</span><span>' + _e(project) +
-            '</span><span>' + _e(due) + '</span></div></article>'
+            '</span><span>' + _e(due) + '</span></div>'
+            + history_markup + action_history_markup + '</article>'
         )
     task_list = "".join(rows) or '<p class="empty">هنوز کاری ثبت نشده است. اولین کار را از فرم بالا اضافه کن.</p>'
     notice = ('<div class="notice success">' + _e(message) + '</div>') if message else ""
@@ -163,6 +345,9 @@ button{{font:inherit;border:0;border-radius:10px;background:#8061c7;color:white;
 button:hover{{filter:brightness(1.12)}}.submit{{grid-column:1/-1;justify-self:start;min-width:170px}}
 .notice{{padding:12px 15px;border-radius:10px;margin:0 0 16px}}.success{{background:#18382f;color:#b8f3d9}}.error{{background:#47262e;color:#ffd0d5}}
 .task{{background:#191e2b;border:1px solid #30364a;border-radius:14px;padding:16px;margin:12px 0}}
+.run-history{{margin-top:14px;border-top:1px solid #30364a;padding-top:8px;color:#c8d0e4}}
+.run-history summary{{cursor:pointer;padding:8px 0}}.run-history ul{{margin:8px 0;padding-right:22px}}
+.run-history li{{margin:8px 0;overflow-wrap:anywhere}}.run-history code{{direction:ltr;unicode-bidi:embed}}
 .feedback{{border-color:#8061c7}}.actions{{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}}
 .actions form{{display:block;background:transparent;padding:0}}.secondary{{background:#444b5e}}
 .task-title{{display:flex;align-items:start;justify-content:space-between;gap:12px}}h3{{margin:0 0 7px;font-size:1rem}}.task p{{margin:0;color:#aab2c8;white-space:pre-wrap;overflow-wrap:anywhere}}
@@ -180,6 +365,16 @@ button:hover{{filter:brightness(1.12)}}.submit{{grid-column:1/-1;justify-self:st
 <div class="task-drawer__header"><div><h2 id="task-drawer-title">همراه وظایف</h2><p>نمای زنده از کارهای ثبت‌شده</p></div>
 <button class="task-drawer__close" type="button" data-drawer-close aria-label="بستن پنل وظایف">×</button></div>
 <p class="task-drawer__status" data-drawer-status data-state="loading" role="status" aria-live="polite">در حال دریافت کارها…</p>
+<section class="task-drawer__section task-drawer__provider-health" aria-labelledby="drawer-provider-health-title">
+<h3 id="drawer-provider-health-title">سلامت Providerها</h3>
+<p data-provider-health-status role="status" aria-live="polite">در حال دریافت گزارش سلامت…</p>
+<div data-provider-health-routes></div>
+</section>
+<section class="task-drawer__section task-drawer__semantic-health" aria-labelledby="drawer-semantic-health-title">
+<h3 id="drawer-semantic-health-title">سلامت Embedding و حافظهٔ معنایی</h3>
+<p data-semantic-health-status role="status" aria-live="polite">در حال دریافت گزارش Embedding…</p>
+<div data-semantic-health-details></div>
+</section>
 <div class="task-drawer__stats">
 <div><strong data-active-count>۰</strong><span>کار فعال</span></div>
 <div><strong data-feedback-count>۰</strong><span>پیشنهاد در انتظار</span></div>
@@ -275,8 +470,32 @@ def create_task_server(store: TaskStore, *, host: str = "127.0.0.1",
                     self._respond(404, "Not found")
                     return
                 self._respond(200, asset, content_type)
-            elif path in {"/api/v1/tasks", "/api/v2/tasks"}:
-                version = 2 if path == "/api/v2/tasks" else 1
+            elif path in {"/api/v1/provider-health", "/api/v2/provider-health"}:
+                version = 2 if path == "/api/v2/provider-health" else 1
+                payload = json.dumps(
+                    ProviderHealthReader(store.provider_health_report_path).snapshot(version=version),
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+                self._respond(200, payload, "application/json; charset=utf-8")
+            elif path in {"/api/v1/semantic-health", "/api/v2/semantic-health"}:
+                version = 2 if path == "/api/v2/semantic-health" else 1
+                payload = json.dumps(
+                    SemanticHealthReader(store.semantic_health_report_path).snapshot(version=version),
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+                self._respond(200, payload, "application/json; charset=utf-8")
+            elif path in {
+                "/api/v1/tasks", "/api/v2/tasks", "/api/v3/tasks",
+                "/api/v4/tasks", "/api/v5/tasks",
+            }:
+                version = (
+                    5 if path == "/api/v5/tasks" else
+                    4 if path == "/api/v4/tasks" else
+                    3 if path == "/api/v3/tasks" else
+                    2 if path == "/api/v2/tasks" else 1
+                )
                 payload = json.dumps(
                     _task_api_payload(store, version=version),
                     ensure_ascii=False,

@@ -112,8 +112,6 @@ class SemanticVectorCacheTests(unittest.TestCase):
         finally:
             (cache_dir / "context-index.json").unlink(missing_ok=True)
 
-
-
     def test_inspect_freshness_reports_fresh_stale_and_missing_counts_without_private_values(self):
         fresh_digest = self.cache.digest("unchanged redacted document")
         old_digest = self.cache.digest("old redacted document")
@@ -199,6 +197,105 @@ class SemanticVectorCacheTests(unittest.TestCase):
 
         self.assertEqual(report["status"], "unavailable")
         self.assertIsNone(report["checked_count"])
+        self.assertEqual(outside.read_text(encoding="utf-8"), "{}")
+
+    def test_inspect_does_not_create_cache_directory(self):
+        report = self.cache.inspect()
+        self.assertEqual(report, {
+            "status": "not_initialized",
+            "entry_count": 0,
+            "vector_dimensions": None,
+            "index_bytes": None,
+        })
+        self.assertFalse((self.root / ".icarus").exists())
+
+    def test_inspect_reports_only_metadata_for_valid_cache_and_is_read_only(self):
+        digest = self.cache.digest("private source document")
+        self.cache.put_many({"src/private.py": (digest, [0.25, 0.75])})
+        cache_path = self.root / ".icarus" / "context-index.json"
+        before = cache_path.read_bytes()
+        before_mtime = cache_path.stat().st_mtime_ns
+
+        report = self.cache.inspect()
+
+        self.assertEqual(report["status"], "valid")
+        self.assertEqual(report["entry_count"], 1)
+        self.assertEqual(report["vector_dimensions"], 2)
+        self.assertEqual(report["index_bytes"], len(before))
+        self.assertEqual(cache_path.read_bytes(), before)
+        self.assertEqual(cache_path.stat().st_mtime_ns, before_mtime)
+        encoded = json.dumps(report)
+        for private in ("src/private.py", digest, "0.25", "0.75", "private source document"):
+            self.assertNotIn(private, encoded)
+
+    def test_inspect_reports_empty_initialized_cache(self):
+        cache_dir = self.root / ".icarus"
+        cache_dir.mkdir(mode=0o700)
+        cache_path = cache_dir / "context-index.json"
+        payload = {
+            "schema_version": 1,
+            "provider_key": self.cache.provider_key,
+            "dimension": None,
+            "sequence": 0,
+            "entries": {},
+        }
+        cache_path.write_text(json.dumps(payload), encoding="utf-8")
+        os.chmod(cache_path, 0o600)
+
+        report = self.cache.inspect()
+
+        self.assertEqual(report["status"], "empty")
+        self.assertEqual(report["entry_count"], 0)
+        self.assertIsNone(report["vector_dimensions"])
+        self.assertEqual(report["index_bytes"], cache_path.stat().st_size)
+
+    def test_inspect_reports_provider_mismatch_without_exposing_cache_metadata(self):
+        digest = self.cache.digest("source")
+        self.cache.put_many({"src/app.py": (digest, [1.0, 0.0])})
+        other = SemanticVectorCache(self.root, "different-provider")
+
+        self.assertEqual(other.inspect(), {
+            "status": "provider_mismatch",
+            "entry_count": None,
+            "vector_dimensions": None,
+            "index_bytes": None,
+        })
+
+    def test_inspect_reports_malformed_cache_without_rewriting_it(self):
+        cache_dir = self.root / ".icarus"
+        cache_dir.mkdir(mode=0o700)
+        cache_path = cache_dir / "context-index.json"
+        cache_path.write_text("{broken", encoding="utf-8")
+        os.chmod(cache_path, 0o600)
+        before = cache_path.read_bytes()
+
+        report = self.cache.inspect()
+
+        self.assertEqual(report["status"], "invalid")
+        self.assertEqual(cache_path.read_bytes(), before)
+
+    def test_inspect_rejects_duplicate_json_keys(self):
+        cache_dir = self.root / ".icarus"
+        cache_dir.mkdir(mode=0o700)
+        cache_path = cache_dir / "context-index.json"
+        cache_path.write_text(
+            '{"schema_version":1,"schema_version":1,"provider_key":"provider-model-v1",'
+            '"dimension":null,"sequence":0,"entries":{}}',
+            encoding="utf-8",
+        )
+        os.chmod(cache_path, 0o600)
+        self.assertEqual(self.cache.inspect()["status"], "invalid")
+
+    def test_inspect_fails_closed_for_symlinked_cache_file(self):
+        cache_dir = self.root / ".icarus"
+        cache_dir.mkdir(mode=0o700)
+        outside = self.root / "outside.json"
+        outside.write_text("{}", encoding="utf-8")
+        (cache_dir / "context-index.json").symlink_to(outside)
+
+        report = self.cache.inspect()
+
+        self.assertEqual(report["status"], "unavailable")
         self.assertEqual(outside.read_text(encoding="utf-8"), "{}")
 
 
