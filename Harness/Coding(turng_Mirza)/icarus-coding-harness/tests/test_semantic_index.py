@@ -113,5 +113,94 @@ class SemanticVectorCacheTests(unittest.TestCase):
             (cache_dir / "context-index.json").unlink(missing_ok=True)
 
 
+
+    def test_inspect_freshness_reports_fresh_stale_and_missing_counts_without_private_values(self):
+        fresh_digest = self.cache.digest("unchanged redacted document")
+        old_digest = self.cache.digest("old redacted document")
+        current_digest = self.cache.digest("changed redacted document")
+        missing_digest = self.cache.digest("new redacted document")
+        self.cache.put_many({
+            "src/fresh.py": (fresh_digest, [1.0, 0.0]),
+            "src/changed.py": (old_digest, [0.0, 1.0]),
+        })
+
+        report = self.cache.inspect_freshness({
+            "src/fresh.py": fresh_digest,
+            "src/changed.py": current_digest,
+            "src/new.py": missing_digest,
+        })
+
+        self.assertEqual(report, {
+            "status": "stale",
+            "checked_count": 3,
+            "fresh_count": 1,
+            "stale_count": 1,
+            "missing_count": 1,
+        })
+        encoded = json.dumps(report)
+        for private in ("src/fresh.py", "src/changed.py", "src/new.py", fresh_digest, current_digest):
+            self.assertNotIn(private, encoded)
+
+    def test_inspect_freshness_does_not_create_cache_directory(self):
+        report = self.cache.inspect_freshness({
+            "src/app.py": self.cache.digest("redacted semantic document"),
+        })
+        self.assertEqual(report, {
+            "status": "not_initialized",
+            "checked_count": 1,
+            "fresh_count": 0,
+            "stale_count": 0,
+            "missing_count": 1,
+        })
+        self.assertFalse((self.root / ".icarus").exists())
+
+    def test_inspect_freshness_reports_provider_mismatch_without_counts(self):
+        digest = self.cache.digest("redacted semantic document")
+        self.cache.put_many({"src/app.py": (digest, [1.0, 0.0])})
+        other = SemanticVectorCache(self.root, "different-provider")
+
+        self.assertEqual(other.inspect_freshness({"src/app.py": digest}), {
+            "status": "provider_mismatch",
+            "checked_count": None,
+            "fresh_count": None,
+            "stale_count": None,
+            "missing_count": None,
+        })
+
+    def test_inspect_freshness_fails_closed_for_malformed_cache(self):
+        cache_dir = self.root / ".icarus"
+        cache_dir.mkdir(mode=0o700)
+        cache_path = cache_dir / "context-index.json"
+        cache_path.write_text('{"broken":', encoding="utf-8")
+        os.chmod(cache_path, 0o600)
+
+        report = self.cache.inspect_freshness({
+            "src/app.py": self.cache.digest("redacted semantic document"),
+        })
+
+        self.assertEqual(report, {
+            "status": "invalid",
+            "checked_count": None,
+            "fresh_count": None,
+            "stale_count": None,
+            "missing_count": None,
+        })
+
+    def test_inspect_freshness_fails_closed_for_symlinked_cache_index(self):
+        cache_dir = self.root / ".icarus"
+        cache_dir.mkdir(mode=0o700)
+        outside = self.root / "outside.json"
+        outside.write_text("{}", encoding="utf-8")
+        (cache_dir / "context-index.json").symlink_to(outside)
+
+        report = self.cache.inspect_freshness({
+            "src/app.py": self.cache.digest("redacted semantic document"),
+        })
+
+        self.assertEqual(report["status"], "unavailable")
+        self.assertIsNone(report["checked_count"])
+        self.assertEqual(outside.read_text(encoding="utf-8"), "{}")
+
+
 if __name__ == "__main__":
     unittest.main()

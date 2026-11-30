@@ -329,6 +329,17 @@ class ContextEngine:
             "writes": 0,
             "write_attempted": False,
         }
+        if self.semantic_cache is not None:
+            try:
+                cache_report["source_freshness"] = self.semantic_cache.inspect_freshness(digests)
+            except Exception:
+                cache_report["source_freshness"] = {
+                    "status": "unavailable",
+                    "checked_count": None,
+                    "fresh_count": None,
+                    "stale_count": None,
+                    "missing_count": None,
+                }
         cached: dict[str, list[float]] = {}
         cache_read_ok = False
         if self.semantic_cache is not None:
