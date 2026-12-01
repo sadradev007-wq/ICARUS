@@ -182,5 +182,12 @@ class TaskBridgeTests(unittest.TestCase):
             write_execution_event(self.path, "T-abc123", "completed", "No orphan event")
         self.assertFalse(Path(str(self.path) + ".events").exists())
 
+    def test_feedback_rechecks_full_legacy_task_fields(self):
+        self.data["tasks"][0]["title"] = ""
+        self.path.write_text(json.dumps(self.data), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "no valid title"):
+            write_execution_event(self.path, "T-abc123", "completed", "Invalid source")
+        self.assertFalse(Path(str(self.path) + ".events").exists())
+
 if __name__ == "__main__":
     unittest.main()
