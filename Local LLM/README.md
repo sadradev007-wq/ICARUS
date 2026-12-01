@@ -109,3 +109,18 @@ Task Companion exposes this through `GET /api/v2/semantic-health` and
 keeps `GET /api/v1/semantic-health` unchanged. The cache inspection does not
 write to `.icarus/context-index.json` and does not create a task-run record.
 A structurally valid cache is not proof of semantic retrieval quality.
+
+## Unified Task Companion v3 snapshot bridge
+
+The Coding Harness task bridge accepts exported read-only snapshots from
+`GET /api/v1/tasks` and `GET /api/v2/tasks` in addition to the legacy
+`icarus.tasks.v1` file. Save a snapshot locally, then pass it with
+`icarus-harness run --task-store PATH --task-id ID`. The bridge validates the
+versioned envelope and active task fields before constructing the bounded
+prompt. The snapshot is never modified.
+
+Execution feedback remains available only for the legacy file-backed TaskStore.
+The unified v3 API stores pending execution events in SQLite but does not yet
+provide a native Coding Harness feedback-ingestion endpoint. For v1/v2 snapshots
+the CLI therefore skips the legacy file writer and reports the limitation;
+it never creates an orphan `.events` file or treats the snapshot as writable.

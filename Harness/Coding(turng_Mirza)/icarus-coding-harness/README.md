@@ -220,3 +220,27 @@ semantic quality or compare cached digests with current workspace files.
 The diagnostic never invokes AgentRuntime, TaskDatasetWriter, Action Journal,
 or the Task Companion mutation paths. It is not a task-run record or training
 example.
+
+## Unified Task Companion v3 snapshot input
+
+The `--task-store` input also accepts an exported read-only snapshot from the
+unified ICARUS Task API (`icarus.task-api.v1` or `icarus.task-api.v2`). For
+example, while the ICARUS server is running locally:
+
+```bash
+curl --fail --silent --show-error http://127.0.0.1:8000/api/v2/tasks \
+  --output /tmp/icarus-task-api-v2.json
+icarus-harness run --workspace /path/to/project \
+  --task-store /tmp/icarus-task-api-v2.json --task-id T-0123456789ab
+```
+
+The snapshot is a point-in-time, read-only list of active tasks. It can supply
+the task prompt and correlation ID to a Coding Harness run, but it is not a
+live database connection. The legacy `icarus.tasks.v1` file remains supported.
+
+File-based `.events` feedback is intentionally limited to the legacy store.
+The unified v1/v2 API snapshot is not modified and does not receive an adjacent
+event file: the v3 Task Companion keeps pending execution events in SQLite, and
+the native ingestion/decision endpoint for Coding Harness feedback is not yet
+implemented. The CLI reports this limitation instead of writing an orphaned
+event. The Coding Harness runtime kill switch remains closed by default.
