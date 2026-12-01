@@ -23,7 +23,7 @@ def _read_task_store(store_path: Path) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise ValueError("Invalid ICARUS Task Companion store")
     schema = data.get("schema")
-    if schema not in {_LEGACY_TASK_SCHEMA, *_TASK_API_SCHEMAS}:
+    if not isinstance(schema, str) or schema not in {_LEGACY_TASK_SCHEMA, *_TASK_API_SCHEMAS}:
         raise ValueError("Invalid ICARUS Task Companion store")
     if not isinstance(data.get("tasks"), list):
         raise ValueError("Invalid ICARUS Task Companion store")
@@ -45,7 +45,20 @@ def _read_task_store(store_path: Path) -> dict[str, Any]:
         if any(
             not isinstance(task, dict)
             or not required_task_fields.issubset(task)
+            or not isinstance(task.get("id"), str)
+            or not isinstance(task.get("title"), str)
+            or not isinstance(task.get("description"), str)
+            or not isinstance(task.get("priority"), str)
+            or task.get("priority") not in {"critical", "high", "normal", "low"}
+            or not isinstance(task.get("status"), str)
+            or task.get("status") not in _ACTIVE_STATUSES
+            or (task.get("due_at") is not None and not isinstance(task.get("due_at"), str))
+            or (task.get("project_id") is not None and not isinstance(task.get("project_id"), str))
+            or (task.get("parent_id") is not None and not isinstance(task.get("parent_id"), str))
             or not isinstance(task.get("tags"), list)
+            or any(not isinstance(tag, str) for tag in task.get("tags", []))
+            or not isinstance(task.get("created_at"), str)
+            or not isinstance(task.get("updated_at"), str)
             for task in data["tasks"]
         ):
             raise ValueError("Invalid ICARUS Task Companion API snapshot task")
