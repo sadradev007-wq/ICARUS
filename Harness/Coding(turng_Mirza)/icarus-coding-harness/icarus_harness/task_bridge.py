@@ -173,7 +173,8 @@ def write_execution_event(
     store = _read_task_store(store_path)
     if store.get("schema") != _LEGACY_TASK_SCHEMA:
         raise ValueError("Unified Task API snapshots are read-only and do not accept file-based execution feedback")
-    _find_active_task(store, task_id)
+    # Reuse the full prompt validation so malformed legacy records cannot receive feedback.
+    load_task_prompt(store_path, task_id)
     if not isinstance(summary, str):
         raise ValueError("Execution summary must be text")
     if run_id is not None and (
