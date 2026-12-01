@@ -71,8 +71,6 @@ def load_task_prompt(store_path: Path, task_id: str) -> str:
     """Return a bounded prompt for one active legacy or unified Task Companion task."""
     data = _read_task_store(store_path)
     task = _find_active_task(data, task_id)
-    if task.get("status") not in _ACTIVE_STATUSES:
-        raise ValueError("Only active Task Companion tasks can be launched")
     title, description = task.get("title"), task.get("description", "")
     if not isinstance(title, str) or not title.strip():
         raise ValueError("Task Companion task has no valid title")
