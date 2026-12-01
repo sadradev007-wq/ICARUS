@@ -341,3 +341,129 @@ def test_v3_autonomous_harvester_triage_advisor_and_claude_codex_hermes_harness(
         assert "مشاور استراتژیک منتقد" in cat["user_profile_md"]
 
 
+def test_health_os_and_personal_finance_wealth_os():
+    with tempfile.TemporaryDirectory() as tmp:
+        app = _make_test_app(tmp)
+        client = TestClient(app)
+
+        # ---------------- 1. Health & Bio-Performance OS ----------------
+        client.post("/api/health-os/daily", json={"sleep_hours": 6.0, "add_water_ml": 500, "steps": 9200, "stress_level": 4})
+        client.post("/api/health-os/vitals", json={"weight_kg": 75.0, "systolic_bp": 116, "diastolic_bp": 74, "heart_rate_bpm": 62})
+        meal = client.post("/api/health-os/meals", json={"meal_type": "lunch", "title": "چلوکباب"}).json()
+        assert meal["calories"] == 780
+        assert meal["protein_g"] >= 40
+
+        wrk = client.post(
+            "/api/health-os/workouts",
+            json={"activity_type": "running", "title": "دویدن عصرگاهی", "duration_minutes": 40, "intensity": "high"},
+        ).json()
+        assert wrk["calories_burned"] > 300
+
+        med = client.post(
+            "/api/health-os/medications",
+            json={"name": "ویتامین D3", "dosage": "1000 IU", "schedule_label": "ناهار", "stock_remaining": 5},
+        ).json()
+        taken = client.post(f"/api/health-os/medications/{med['id']}/take").json()
+        assert taken["stock_remaining"] == 4
+
+        lab = client.post("/api/health-os/labs", json={"biomarker": "Vitamin D (25-OH)", "value": 19.5}).json()
+        assert lab["status"] == "low"
+
+        hd = client.get("/api/health-os/dashboard").json()
+        assert 20 <= hd["readiness_score"] <= 100
+        assert hd["metabolic"]["bmi"] > 20
+        assert any(a["severity"] == "critical" for a in hd["coach_alerts"])
+
+        f_task = client.post(
+            "/api/health-os/followup-task",
+            json={"title": "پیگیری کمبود ویتامین D", "rationale": "مراجعه به پزشک و تکرار آزمایش"},
+        ).json()
+        assert f_task["local_only"] is True
+
+        slash_h = client.post("/api/chat/send", json={"message": "/health"}).json()
+        assert "گزارش سلامت و انرژی زیستی" in slash_h["assistant_message"]["content"]
+
+        # ---------------- 2. Personal Finance & Wealth OS ----------------
+        acc = client.post(
+            "/api/finance/accounts",
+            json={"name": "کارت ملت", "account_type": "card", "currency": "IRT", "balance": 50_000_000},
+        ).json()
+        assert acc["balance"] == 50_000_000
+
+        # Smart Persian NLP & Bank SMS Rial->Toman parser
+        tx_sms = client.post(
+            "/api/finance/transactions/smart-parse",
+            json={"raw_text": "بانک ملت\nبرداشت: 8,500,000 ریال خرید سوپرمارکت"},
+        ).json()
+        assert tx_sms["amount"] == 850_000
+        assert tx_sms["category"] == "خوراک و سوپرمارکت"
+
+        tx_inc = client.post(
+            "/api/finance/transactions/smart-parse",
+            json={"raw_text": "واریز حقوق و پروژه ۲۵ میلیون تومان"},
+        ).json()
+        assert tx_inc["tx_type"] == "income"
+        assert tx_inc["amount"] == 25_000_000
+
+        client.post("/api/finance/budgets", json={"category": "خوراک و سوپرمارکت", "monthly_limit_irt": 700_000})
+        bill = client.post(
+            "/api/finance/bills",
+            json={"kind": "installment", "title": "قسط وام", "counterparty": "بانک سامان", "amount_irt": 4_000_000, "due_date": "2026-12-03"},
+        ).json()
+        synced_t = client.post(f"/api/finance/bills/{bill['id']}/sync-task").json()
+        assert "سررسید مالی" in synced_t["title"]
+        settled = client.post(f"/api/finance/bills/{bill['id']}/settle").json()
+        assert settled["ok"] is True
+
+        client.post(
+            "/api/finance/investments",
+            json={"symbol": "GOLD18", "name": "طلای ۱۸ عیار", "asset_class": "gold", "quantity": 10, "avg_buy_price_irt": 5_000_000, "current_price_irt": 5_850_000},
+        )
+        goal = client.post(
+            "/api/finance/goals",
+            json={"title": "صندوق اضطراری", "target_amount_irt": 100_000_000, "current_amount_irt": 40_000_000},
+        ).json()
+        goal_up = client.post(f"/api/finance/goals/{goal['id']}/contribute", json={"add_amount_irt": 10_000_000}).json()
+        assert goal_up["current_amount_irt"] == 50_000_000
+
+        fd = client.get("/api/finance/dashboard").json()
+        assert fd["summary"]["net_worth_irt"] > 100_000_000
+        assert any(b["state"] == "over" for b in fd["budgets"])
+
+        csv_resp = client.get("/api/finance/export.csv")
+        assert csv_resp.status_code == 200
+        assert "خوراک و سوپرمارکت" in csv_resp.text
+
+        slash_f = client.post("/api/chat/send", json={"message": "/finance"}).json()
+        assert "گزارش مدیر مالی شخصی" in slash_f["assistant_message"]["content"]
+
+        # Pro Suite: Habits, Fasting, Health CSV, Multi-Currency Transfer, FIRE/Loan Simulator & Life Pulse
+        hab = client.post("/api/health-os/habits/toggle", json={"habit_id": "no-sugar"}).json()
+        assert any(h["id"] == "no-sugar" and h["done_today"] is True for h in hab["habits"])
+        fast = client.post("/api/health-os/fasting", json={"protocol": "16:8", "action": "start"}).json()
+        assert fast["active"] is True and fast["target_hours"] == 16
+        h_csv = client.get("/api/health-os/export.csv")
+        assert h_csv.status_code == 200 and "Vitamin D" in h_csv.text
+
+        acc_usdt = client.post(
+            "/api/finance/accounts",
+            json={"name": "کیف‌پول تتر", "account_type": "crypto_fx", "currency": "USDT", "balance": 100.0},
+        ).json()
+        tr = client.post(
+            "/api/finance/transfer",
+            json={"from_account_id": acc["id"], "to_account_id": acc_usdt["id"], "amount": 8_220_000},
+        ).json()
+        assert tr["ok"] is True and tr["credited"] > 90
+
+        sim = client.post(
+            "/api/finance/simulate",
+            json={"monthly_saving_irt": 20_000_000, "annual_return_pct": 30.0, "years": 5, "loan_principal_irt": 200_000_000, "loan_annual_rate_pct": 23.0, "loan_months": 36},
+        ).json()
+        assert sim["projected_final_irt"] > sim["starting_net_worth_irt"]
+        assert sim["loan"]["monthly_installment_irt"] > 0
+
+        sys_st = client.get("/api/system/state").json()
+        assert "life_pulse" in sys_st and sys_st["life_pulse"]["readiness_score"] >= 20
+
+
+

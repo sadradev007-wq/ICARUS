@@ -81,6 +81,17 @@ export interface SystemState {
     human_do_first: number;
     completed_verified: number;
   };
+  life_pulse?: {
+    readiness_score: number;
+    sleep_hours: number;
+    water_ml: number;
+    health_alerts_count: number;
+    financial_health_score: number;
+    net_worth_irt: number;
+    runway_months: number;
+    savings_rate_pct: number;
+    finance_alerts_count: number;
+  };
   next_action?: { task: TaskItem; reason: string } | null;
   pending_approvals: ApprovalItem[];
   recent_checkpoints: CheckpointItem[];
@@ -149,6 +160,8 @@ export interface DagProject {
 export type ActiveTab =
   | 'triage'
   | 'chat'
+  | 'health'
+  | 'finance'
   | 'swarm'
   | 'router'
   | 'dag'

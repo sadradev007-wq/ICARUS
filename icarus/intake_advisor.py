@@ -381,6 +381,48 @@ class AutonomousIntakeAndAdvisor:
         except Exception:
             pass
 
+        # 4) Cross-domain Health & Finance Radar: auto-harvest imminent bills, low medication stock & abnormal labs!
+        try:
+            today_d = datetime.now(timezone.utc).date()
+            for bill in self.db.query_all("SELECT * FROM finance_bills_debts WHERE status = 'pending'"):
+                days_left = (datetime.fromisoformat(bill["due_date"]).date() - today_d).days
+                if days_left <= 5:
+                    b_title = f"[مالی] پیگیری و تسویه سررسید: {bill['title']} ({int(bill['amount_irt']):,} تومان)"
+                    if b_title not in existing_titles:
+                        pb = self.build_playbook_for_task(b_title, f"سررسید در {bill['due_date']}", priority="high")
+                        t = self.tasks.create_task(
+                            b_title,
+                            description=pb["rationale"],
+                            priority="high",
+                            status="inbox",
+                            due_at=f"{bill['due_date']}T12:00:00Z",
+                            local_only=True,
+                            source="finance_harvester",
+                            tags=["مالی", pb["lane"]],
+                        )
+                        self._save_playbook(t["id"], pb, source="finance_harvester")
+                        harvested.append({**t, "playbook": pb})
+                        existing_titles.add(b_title)
+
+            for med in self.db.query_all("SELECT * FROM health_medications WHERE active = 1 AND stock_remaining <= 7"):
+                m_title = f"[سلامت] تهیه و شارژ مجدد دارو/مکمل: {med['name']} ({med['stock_remaining']} عدد مانده)"
+                if m_title not in existing_titles:
+                    pb = self.build_playbook_for_task(m_title, "هشدار اتمام موجودی داروخانه شخصی", priority="high")
+                    t = self.tasks.create_task(
+                        m_title,
+                        description=pb["rationale"],
+                        priority="high",
+                        status="inbox",
+                        local_only=True,
+                        source="health_harvester",
+                        tags=["سلامت", pb["lane"]],
+                    )
+                    self._save_playbook(t["id"], pb, source="health_harvester")
+                    harvested.append({**t, "playbook": pb})
+                    existing_titles.add(m_title)
+        except Exception:
+            pass
+
         self.policy.record_audit(
             "auto_harvest",
             PolicyTier.GREEN,

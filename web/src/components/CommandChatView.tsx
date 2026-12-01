@@ -444,7 +444,7 @@ export const CommandChatView: React.FC<Props> = ({
 
             {/* Quick Slash Ribbon */}
             <div style={{ display: 'flex', gap: '0.35rem', overflowX: 'auto', marginBottom: '0.45rem' }}>
-              {['/triage', '/scan', '/dag-ulw', '/plan', '/review', '/compact', '/doctor'].map((cmd) => (
+              {['/triage', '/scan', '/health', '/finance', '/dag-ulw', '/plan', '/review', '/compact', '/doctor'].map((cmd) => (
                 <button key={cmd} type="button" className="btn btn-xs ltr-code" onClick={() => handleSend(cmd)}>
                   {cmd}
                 </button>

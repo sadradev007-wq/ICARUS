@@ -12,14 +12,22 @@ import {
   Zap,
 } from 'lucide-react';
 import { apiJson } from '../api';
+import { ActiveTab, SystemState } from '../types';
 import { RichMarkdown } from './RichMarkdown';
 
 interface Props {
+  lifePulse?: SystemState['life_pulse'];
+  onNavigateTab?: (tab: ActiveTab) => void;
   onRefreshShell: () => void;
   onNotify: (msg: string) => void;
 }
 
-export const TriageChiefView: React.FC<Props> = ({ onRefreshShell, onNotify }) => {
+export const TriageChiefView: React.FC<Props> = ({
+  lifePulse,
+  onNavigateTab,
+  onRefreshShell,
+  onNotify,
+}) => {
   const [board, setBoard] = useState<any>(null);
   const [brainDump, setBrainDump] = useState('');
   const [filter, setFilter] = useState<'open' | 'agent' | 'human' | 'verified'>('open');
@@ -172,6 +180,62 @@ export const TriageChiefView: React.FC<Props> = ({ onRefreshShell, onNotify }) =
           </div>
         )}
       </div>
+
+      {/* Holistic Executive Life Pulse Ribbon (Bio-Readiness + Wealth & Runway) */}
+      {lifePulse && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '0.8rem' }}>
+          <div
+            className="card-elevated"
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '0.75rem',
+              borderRight: '3px solid var(--success)',
+            }}
+          >
+            <div>
+              <div style={{ fontSize: '0.76rem', color: 'var(--success)', fontWeight: 700 }}>
+                🩺 نبض سلامت و باتری زیستی امروز
+              </div>
+              <div style={{ fontSize: '0.88rem', fontWeight: 700, marginTop: '0.2rem' }}>
+                آمادگی: {lifePulse.readiness_score}/۱۰۰ • خواب: {lifePulse.sleep_hours}h • آب: {lifePulse.water_ml}ml
+              </div>
+            </div>
+            {onNavigateTab && (
+              <button className="btn btn-xs" onClick={() => onNavigateTab('health')}>
+                ورود به پرونده سلامت
+              </button>
+            )}
+          </div>
+
+          <div
+            className="card-elevated"
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '0.75rem',
+              borderRight: '3px solid var(--accent)',
+            }}
+          >
+            <div>
+              <div style={{ fontSize: '0.76rem', color: 'var(--accent)', fontWeight: 700 }}>
+                💰 نبض مالی و خزانهٔ شخصی (CFO)
+              </div>
+              <div style={{ fontSize: '0.88rem', fontWeight: 700, marginTop: '0.2rem' }}>
+                ثروت خالص: {Math.round(lifePulse.net_worth_irt / 1_000_000).toLocaleString('fa-IR')} میلیون تومان • ذخیره اضطراری:{' '}
+                {lifePulse.runway_months} ماه
+              </div>
+            </div>
+            {onNavigateTab && (
+              <button className="btn btn-xs" onClick={() => onNavigateTab('finance')}>
+                ورود به مدیریت مالی
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Brain-Dump Multi-Task Smart Intake */}
       <form onSubmit={handleBrainDump} className="card" style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>

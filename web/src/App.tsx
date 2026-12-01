@@ -7,6 +7,8 @@ import {
   Cpu,
   Eye,
   GitBranch,
+  HeartPulse,
+  Landmark,
   MessageSquare,
   Moon,
   Plug,
@@ -20,6 +22,8 @@ import { LeftTaskDrawer } from './components/LeftTaskDrawer';
 import { RightAgentInspector } from './components/RightAgentInspector';
 import { TriageChiefView } from './components/TriageChiefView';
 import { CommandChatView } from './components/CommandChatView';
+import { HealthStudioView } from './components/HealthStudioView';
+import { FinanceStudioView } from './components/FinanceStudioView';
 import { SwarmMatrixView } from './components/SwarmMatrixView';
 import { OmniRouterView } from './components/OmniRouterView';
 import { IdeaDagView } from './components/IdeaDagView';
@@ -115,14 +119,16 @@ export const App: React.FC = () => {
   const inboxBadge = sysState?.triage_summary?.inbox_triage ?? 0;
 
   const navItems: { id: ActiveTab; label: string; icon: React.ReactNode; count?: number }[] = [
-    { id: 'triage', label: 'رادار خودکار و تریاژ', icon: <Compass size={15} />, count: inboxBadge },
-    { id: 'chat', label: 'استودیو کد و فرماندهی', icon: <MessageSquare size={15} /> },
-    { id: 'swarm', label: 'لشکر ۵۰۰ عامل', icon: <Users size={15} /> },
+    { id: 'triage', label: 'رادار و تریاژ', icon: <Compass size={15} />, count: inboxBadge },
+    { id: 'chat', label: 'استودیو کد', icon: <MessageSquare size={15} /> },
+    { id: 'health', label: 'مدیریت سلامت', icon: <HeartPulse size={15} /> },
+    { id: 'finance', label: 'مدیریت مالی', icon: <Landmark size={15} /> },
+    { id: 'swarm', label: 'لشکر ۵۰۰', icon: <Users size={15} /> },
     { id: 'router', label: 'درگاه 9Router', icon: <Cpu size={15} /> },
-    { id: 'dag', label: 'معمار گراف (DAG)', icon: <GitBranch size={15} /> },
+    { id: 'dag', label: 'معمار گراف', icon: <GitBranch size={15} /> },
     { id: 'calendar', label: 'تقویم شمسی', icon: <Calendar size={15} /> },
     { id: 'brain', label: 'مغز هرمس و دانش', icon: <Brain size={15} /> },
-    { id: 'ecosystem', label: 'تلگرام، MCP و تکامل', icon: <Plug size={15} /> },
+    { id: 'ecosystem', label: 'تلگرام و تکامل', icon: <Plug size={15} /> },
   ];
 
   return (
@@ -223,7 +229,12 @@ export const App: React.FC = () => {
 
         <main className="center-stage">
           {activeTab === 'triage' && (
-            <TriageChiefView onRefreshShell={refreshShell} onNotify={showToast} />
+            <TriageChiefView
+              lifePulse={sysState?.life_pulse}
+              onNavigateTab={(tb) => setActiveTab(tb)}
+              onRefreshShell={refreshShell}
+              onNotify={showToast}
+            />
           )}
           {activeTab === 'chat' && (
             <CommandChatView
@@ -232,6 +243,12 @@ export const App: React.FC = () => {
               onRefreshShell={refreshShell}
               onNotify={showToast}
             />
+          )}
+          {activeTab === 'health' && (
+            <HealthStudioView onRefreshShell={refreshShell} onNotify={showToast} />
+          )}
+          {activeTab === 'finance' && (
+            <FinanceStudioView onRefreshShell={refreshShell} onNotify={showToast} />
           )}
           {activeTab === 'swarm' && (
             <SwarmMatrixView
