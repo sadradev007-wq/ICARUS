@@ -57,6 +57,26 @@ SLASH_COMMANDS_CATALOG = [
         "title_fa": "عیب‌یابی کامل مسیرهای 9Router و سندباکس",
         "desc": "بررسی سلامت مدل‌ها، زنجیرهٔ ممیزی و محیط اجرا",
     },
+    {
+        "cmd": "/health",
+        "title_fa": "گزارش انرژی زیستی، خواب، تغذیه و سلامت",
+        "desc": "خلاصهٔ امتیاز آمادگی روزانه، علائم حیاتی، هیدراتاسیون، داروها و آزمایش‌ها",
+    },
+    {
+        "cmd": "/health-council",
+        "title_fa": "شورای ۸ عامل تخصصی سلامت و دوقلوی دیجیتال",
+        "desc": "تحلیل چندتخصصی پزشکی پیشگیری، مربی ورزشی، تغذیه، خواب، روان، شواهد علمی و Digital Twin",
+    },
+    {
+        "cmd": "/finance",
+        "title_fa": "گزارش مدیر مالی شخصی (CFO) و خالص ثروت",
+        "desc": "وضعیت دارایی‌ها، نرخ پس‌انداز، سقف بودجه‌ها، اقساط نزدیک و ثبت سریع تراکنش",
+    },
+    {
+        "cmd": "/finance-council",
+        "title_fa": "شورای ۱۲ عامل تخصصی هوش مالی و ضدکلاهبرداری",
+        "desc": "هماهنگی ۱۲ ایجنت تخصصی (سبد دارایی، ریسک، استرس‌تست، بدهی بهمنی، مالیات، بازده حقیقی و امنیت)",
+    },
 ]
 
 
@@ -102,6 +122,8 @@ class ClaudeCodexHermesHarness:
         memory: MindMemoryEngine,
         advisor: AutonomousIntakeAndAdvisor,
         swarm: EphemeralSwarmOrchestrator,
+        health: Any = None,
+        finance: Any = None,
     ) -> None:
         self.db = db
         self.settings = settings
@@ -110,6 +132,8 @@ class ClaudeCodexHermesHarness:
         self.memory = memory
         self.advisor = advisor
         self.swarm = swarm
+        self.health = health
+        self.finance = finance
         self._seed_hermes_skills()
 
     def _seed_hermes_skills(self) -> None:
@@ -389,6 +413,83 @@ class ClaudeCodexHermesHarness:
                     "### 🛡️ بازبینی مستقل مهندسی (Codex / Claude Reviewer)\n"
                     "- بررسی مسیرهای امنیتی و چک‌پوینت‌ها انجام شد.\n"
                     "- نشانه‌های یافت‌شده در کد:\n" + notes
+                ),
+            }
+
+        if cmd == "/health" and self.health is not None:
+            hd = self.health.get_dashboard()
+            alerts_md = "\n".join(f"- ⚠️ **{a['title']}**: {a['advice']}" for a in hd["coach_alerts"][:4]) or "- همهٔ شاخص‌های امروز در محدودهٔ عالی هستند ✓"
+            return {
+                "handled": True,
+                "command": "/health",
+                "reply": (
+                    f"### 🩺 گزارش سلامت و انرژی زیستی (`/health`)\n"
+                    f"- امتیاز آمادگی امروز: **{hd['readiness_score']} / ۱۰۰** | وزن فعلی: **{hd['metabolic']['current_weight_kg']} kg** (`BMI {hd['metabolic']['bmi']}`)\n"
+                    f"- خواب دیشب: **{hd['daily_log']['sleep_hours']} ساعت** | آب امروز: **{hd['daily_log']['water_ml']} / {hd['profile']['water_goal_ml']} ml**\n"
+                    f"- دریافت کالری امروز: **{hd['nutrition_today']['calories_in']} kcal** (پروتئین: **{hd['nutrition_today']['protein_g']}g**)\n\n"
+                    f"**توصیه‌های مربی سلامت:**\n{alerts_md}"
+                ),
+            }
+
+        if cmd == "/health-council" and self.health is not None:
+            council = self.health.intelligence.run_multi_agent_council(arg)
+            agents_md = "\n".join(
+                f"- **{a['name']}** (`{a['epistemic_badge']}` · اطمینان `{a['confidence_pct']}%`):\n  {a['summary']}\n  ← *اقدام کلیدی:* {a['key_action']}"
+                for a in council["agents"]
+            )
+            return {
+                "handled": True,
+                "command": "/health-council",
+                "reply": (
+                    f"### 🧬 شورای چندعاملی هوش سلامت (`Health AI Orchestrator`)\n"
+                    f"**حکم تلفیقی سرپرست سلامت:** {council['orchestrator_verdict']}\n\n"
+                    f"{agents_md}\n\n"
+                    f"> *شفافیت بالینی: این تحلیل ترکیبی از مشاهدات ثبت‌شده، مدل‌های فیزیولوژیک و شواهد علمی است و جایگزین ویزیت پزشک نیست.*"
+                ),
+            }
+
+        if cmd == "/finance" and self.finance is not None:
+            if arg:
+                tx = self.finance.ingest_natural_text_or_sms(arg)
+                return {
+                    "handled": True,
+                    "command": "/finance",
+                    "reply": (
+                        f"### 💰 تراکنش هوشمند از متن ثبت شد (`/finance`)\n"
+                        f"- عنوان: **{tx['title']}**\n"
+                        f"- نوع: **{'درآمد' if tx['tx_type']=='income' else 'هزینه'}** | دسته: **{tx['category']}**\n"
+                        f"- مبلغ: **{tx['amount']:,.0f} {tx['currency']}**"
+                    ),
+                }
+            fd = self.finance.get_dashboard()
+            s = fd["summary"]
+            alerts_md = "\n".join(f"- 💡 **{a['title']}**: {a['advice']}" for a in fd["cfo_alerts"][:4]) or "- وضعیت بودجه‌ها متعادل است ✓"
+            return {
+                "handled": True,
+                "command": "/finance",
+                "reply": (
+                    f"### 💰 گزارش مدیر مالی شخصی CFO (`/finance`)\n"
+                    f"- خالص ثروت (Net Worth): **{s['net_worth_irt']:,.0f} تومان** | نمره سلامت مالی: **{s['financial_health_score']} / ۱۰۰**\n"
+                    f"- درآمد ۳۰ روز اخیر: **{s['month_income_irt']:,.0f}** | هزینه: **{s['month_expense_irt']:,.0f}** | نرخ پس‌انداز: **{s['savings_rate_pct']}٪**\n"
+                    f"- باند ذخیره اضطراری (Runway): **{s['runway_months']} ماه**\n\n"
+                    f"**نکات کلیدی مشاور مالی:**\n{alerts_md}"
+                ),
+            }
+
+        if cmd == "/finance-council" and self.finance is not None:
+            council = self.finance.intelligence.run_financial_intelligence_council(arg)
+            agents_md = "\n".join(
+                f"- **[{a['code']}] {a['name']}**: {a['summary']}\n  ← *اقدام:* {a['action']}"
+                for a in council["agents"]
+            )
+            return {
+                "handled": True,
+                "command": "/finance-council",
+                "reply": (
+                    f"### 🏦 شورای ۱۲عاملی هوش مالی (`Financial Intelligence Orchestrator`)\n"
+                    f"**حکم تلفیقی سرپرست هوش مالی:** {council['orchestrator_verdict']}\n\n"
+                    f"{agents_md}\n\n"
+                    f"> *استاندارد اخلاقی و علمی: هیچ سرمایه‌گذاری‌ای دارای سود تضمین‌شده نیست؛ تصمیم‌های کلان مالیاتی/حقوقی نیازمند تأیید متخصص رسمی هستند.*"
                 ),
             }
 

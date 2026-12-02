@@ -1,300 +1,252 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Brain,
-  Calendar,
-  Command,
+  BookOpen,
+  CalendarCheck2,
   Compass,
-  Cpu,
-  Eye,
-  GitBranch,
+  Layers,
   MessageSquare,
   Moon,
-  Plug,
-  Shield,
+  Search,
+  Settings,
   Sun,
-  Users,
 } from 'lucide-react';
 import { apiJson } from './api';
-import { ActiveTab, ApprovalItem, RouterProvider, SwarmRun, SystemState, TaskItem } from './types';
-import { LeftTaskDrawer } from './components/LeftTaskDrawer';
-import { RightAgentInspector } from './components/RightAgentInspector';
-import { TriageChiefView } from './components/TriageChiefView';
-import { CommandChatView } from './components/CommandChatView';
-import { SwarmMatrixView } from './components/SwarmMatrixView';
-import { OmniRouterView } from './components/OmniRouterView';
-import { IdeaDagView } from './components/IdeaDagView';
-import { JalaliCalendarView } from './components/JalaliCalendarView';
-import { KnowledgeBrainView } from './components/KnowledgeBrainView';
-import { EcosystemEvolutionView } from './components/EcosystemEvolutionView';
-import { RedZoneModal } from './components/RedZoneModal';
-import { CommandPalette } from './components/CommandPalette';
+import { IcarusLogo } from './components/BrandLogos';
+import { LifeDomain, SystemState, TaskItem, WorkspaceSection } from './types';
+import { TodayView } from './views/TodayView';
+import { AssistantView } from './views/AssistantView';
+import { PlannerView } from './views/PlannerView';
+import { LifeDomainsView } from './views/LifeDomainsView';
+import { NotesView } from './views/NotesView';
+import { SettingsView } from './views/SettingsView';
+
+const DOCK_ITEMS: Array<{
+  id: WorkspaceSection;
+  label: string;
+  icon: React.ReactNode;
+}> = [
+  { id: 'today', label: 'امروز', icon: <Compass size={18} /> },
+  { id: 'assistant', label: 'دستیار هوشمند', icon: <MessageSquare size={18} /> },
+  { id: 'planner', label: 'کارها و تقویم', icon: <CalendarCheck2 size={18} /> },
+  { id: 'life', label: 'بخش‌های زندگی', icon: <Layers size={18} /> },
+  { id: 'notes', label: 'یادداشت‌ها', icon: <BookOpen size={18} /> },
+  { id: 'settings', label: 'تنظیمات', icon: <Settings size={18} /> },
+];
+
+const QUICK_JUMP_TARGETS: Array<{
+  key: string;
+  label: string;
+  section: WorkspaceSection;
+  domain?: LifeDomain;
+}> = [
+  { key: 'today', label: 'میز کار امروز', section: 'today' },
+  { key: 'assistant', label: 'دستیار هوشمند', section: 'assistant' },
+  { key: 'planner', label: 'کارها و تقویم شمسی', section: 'planner' },
+  { key: 'life-health', label: 'بخش‌های زندگی • سلامت و ورزش', section: 'life', domain: 'health' },
+  { key: 'life-finance', label: 'بخش‌های زندگی • امور مالی و دارایی', section: 'life', domain: 'finance' },
+  { key: 'notes', label: 'یادداشت‌ها و اسناد', section: 'notes' },
+  { key: 'settings', label: 'تنظیمات و حریم خصوصی', section: 'settings' },
+];
 
 export const App: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<ActiveTab>('triage');
+  const [section, setSection] = useState<WorkspaceSection>('today');
+  const [lifeDomain, setLifeDomain] = useState<LifeDomain>('health');
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
-  const [focusMode, setFocusMode] = useState(false);
-  const [drawerCollapsed, setDrawerCollapsed] = useState(false);
-  const [paletteOpen, setPaletteOpen] = useState(false);
-
   const [sysState, setSysState] = useState<SystemState | null>(null);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
-  const [providers, setProviders] = useState<RouterProvider[]>([]);
-  const [swarmRuns, setSwarmRuns] = useState<SwarmRun[]>([]);
-  const [memories, setMemories] = useState<Array<{ id: string; scope: string; content: string; local_only: number }>>([]);
-  const [redModalApproval, setRedModalApproval] = useState<ApprovalItem | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [quickQuery, setQuickQuery] = useState('');
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 4000);
+  const handleNavigate = useCallback((sec: WorkspaceSection, domain?: LifeDomain) => {
+    setSection(sec);
+    if (domain) {
+      setLifeDomain(domain);
+    }
   }, []);
 
-  const refreshShell = useCallback(async () => {
+  const notify = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => {
+      setToast((cur) => (cur === msg ? null : cur));
+    }, 3200);
+  }, []);
+
+  const refreshAll = useCallback(async () => {
     try {
-      const [st, tk, pr, sw, mm] = await Promise.all([
+      const [st, tk] = await Promise.all([
         apiJson<SystemState>('/api/system/state'),
-        apiJson<{ tasks: TaskItem[] }>('/api/tasks?include_completed=true'),
-        apiJson<{ providers: RouterProvider[] }>('/api/router/providers'),
-        apiJson<{ runs: SwarmRun[] }>('/api/swarm/runs'),
-        apiJson<{ memories: any[] }>('/api/memory'),
+        apiJson<{ tasks: TaskItem[] }>('/api/tasks'),
       ]);
       setSysState(st);
       setTasks(tk.tasks || []);
-      setProviders(pr.providers || []);
-      setSwarmRuns(sw.runs || []);
-      setMemories(mm.memories || []);
     } catch {
-      // retry silently
+      // silent retry on background refresh
     }
   }, []);
 
   useEffect(() => {
-    refreshShell();
-  }, [refreshShell]);
+    refreshAll();
+  }, [refreshAll]);
 
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
+    document.documentElement.setAttribute('data-theme', theme === 'light' ? 'light' : 'dark');
   }, [theme]);
 
+  // Ctrl+K Quick Navigation
   useEffect(() => {
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${proto}//${window.location.host}/ws/events`);
-    ws.onmessage = () => {
-      refreshShell();
-    };
-    return () => ws.close();
-  }, [refreshShell]);
-
-  useEffect(() => {
-    const onKey = (ev: KeyboardEvent) => {
-      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') {
-        ev.preventDefault();
-        setPaletteOpen((prev) => !prev);
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setQuickOpen((o) => !o);
+      } else if (e.key === 'Escape') {
+        setQuickOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const toggleOfflineShield = async () => {
-    if (!sysState) return;
-    const next = !sysState.offline_shield;
-    await apiJson('/api/system/offline-shield', {
-      method: 'POST',
-      body: JSON.stringify({ enabled: next }),
-    });
-    await refreshShell();
-    showToast(next ? '🛡️ سپر آفلاین فعال شد؛ تمام ارتباطات ابری مسدود هستند.' : '🌐 سپر آفلاین غیرفعال شد.');
-  };
+  // Quiet background live sync via WebSocket
+  useEffect(() => {
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${proto}//${window.location.host}/ws/events`);
+    ws.onmessage = () => {
+      refreshAll();
+    };
+    return () => ws.close();
+  }, [refreshAll]);
 
-  const handleExportDatasets = async () => {
-    const res = await apiJson('/api/datasets/export', { method: 'POST' });
-    showToast(`📦 دیتاست ChatML/ShareGPT/DPO استخراج شد (${res.conversations_exported} مکالمه).`);
-  };
+  const openTaskCount = tasks.filter((t) => t.status !== 'completed' && t.status !== 'archived').length;
 
-  const inboxBadge = sysState?.triage_summary?.inbox_triage ?? 0;
-
-  const navItems: { id: ActiveTab; label: string; icon: React.ReactNode; count?: number }[] = [
-    { id: 'triage', label: 'رادار خودکار و تریاژ', icon: <Compass size={15} />, count: inboxBadge },
-    { id: 'chat', label: 'استودیو کد و فرماندهی', icon: <MessageSquare size={15} /> },
-    { id: 'swarm', label: 'لشکر ۵۰۰ عامل', icon: <Users size={15} /> },
-    { id: 'router', label: 'درگاه 9Router', icon: <Cpu size={15} /> },
-    { id: 'dag', label: 'معمار گراف (DAG)', icon: <GitBranch size={15} /> },
-    { id: 'calendar', label: 'تقویم شمسی', icon: <Calendar size={15} /> },
-    { id: 'brain', label: 'مغز هرمس و دانش', icon: <Brain size={15} /> },
-    { id: 'ecosystem', label: 'تلگرام، MCP و تکامل', icon: <Plug size={15} /> },
-  ];
+  const filteredQuickItems = QUICK_JUMP_TARGETS.filter((it) =>
+    !quickQuery.trim() ? true : it.label.includes(quickQuery.trim())
+  );
 
   return (
-    <div className="app-root">
-      {/* Top Hyperion Cockpit Bar */}
-      <header className="top-header">
-        <div className="brand-cluster">
-          <div className="brand-orb">I</div>
-          <div>
-            <div style={{ fontWeight: 800, fontSize: '0.94rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-              <span>ICARUS OS</span>
-              <span className="badge badge-normal" style={{ fontSize: '0.66rem' }}>
-                v3.0 Hyper-Agent
-              </span>
-            </div>
-            <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-              {sysState?.today?.jalali_formatted || 'در حال بارگذاری...'}
-            </div>
-          </div>
-        </div>
+    <div className="app-layout">
+      {/* Spacious Full-Width Main Workspace */}
+      <main className="workspace">
+        {section === 'today' && (
+          <TodayView
+            sysState={sysState}
+            tasks={tasks}
+            onNavigate={handleNavigate}
+            onRefresh={refreshAll}
+            onNotify={notify}
+          />
+        )}
+        {section === 'assistant' && <AssistantView onRefreshShell={refreshAll} onNotify={notify} />}
+        {section === 'planner' && <PlannerView tasks={tasks} onRefresh={refreshAll} onNotify={notify} />}
+        {section === 'life' && (
+          <LifeDomainsView
+            domain={lifeDomain}
+            onChangeDomain={setLifeDomain}
+            sysState={sysState}
+            onRefreshShell={refreshAll}
+            onNotify={notify}
+          />
+        )}
+        {section === 'notes' && <NotesView onNotify={notify} />}
+        {section === 'settings' && (
+          <SettingsView
+            sysState={sysState}
+            theme={theme}
+            onSetTheme={setTheme}
+            onRefreshShell={refreshAll}
+            onNotify={notify}
+          />
+        )}
+      </main>
 
-        <nav className="nav-tabs">
-          {navItems.map((item) => (
+      {/* Anchored Bottom Navigation Dock */}
+      <div className="bottom-nav-wrap">
+        <nav className="bottom-nav" aria-label="منوی اصلی">
+          <button
+            type="button"
+            className="dock-icon-btn"
+            onClick={() => setSection('today')}
+            title="ایکاروس — میز کار امروز"
+            style={{ width: 38, height: 38 }}
+          >
+            <IcarusLogo size={28} />
+          </button>
+
+          <div className="dock-divider" />
+
+          {DOCK_ITEMS.map((item) => (
             <button
               key={item.id}
-              className={`nav-tab ${activeTab === item.id ? 'active' : ''}`}
-              onClick={() => setActiveTab(item.id)}
+              type="button"
+              className={`dock-btn ${section === item.id ? 'active' : ''}`}
+              onClick={() => setSection(item.id)}
             >
               {item.icon}
               <span>{item.label}</span>
-              {typeof item.count === 'number' && item.count > 0 && (
-                <span className="badge badge-high" style={{ padding: '0.05rem 0.42rem', fontSize: '0.67rem' }}>
-                  {item.count}
-                </span>
+              {item.id === 'planner' && openTaskCount > 0 && (
+                <span className="dock-badge">{openTaskCount.toLocaleString('fa-IR')}</span>
               )}
             </button>
           ))}
-        </nav>
 
-        <div className="header-controls">
+          <div className="dock-divider" />
+
           <button
-            className={`btn btn-xs ${sysState?.offline_shield ? 'btn-danger' : ''}`}
-            onClick={toggleOfflineShield}
-            title="سپر آفلاین سراسری"
+            type="button"
+            className="dock-icon-btn"
+            onClick={() => setQuickOpen(true)}
+            title="پرش سریع به بخش‌ها (Ctrl+K)"
           >
-            <Shield size={14} />
-            {sysState?.offline_shield ? 'آفلاین مطلق' : 'آنلاین امن'}
+            <Search size={17} />
           </button>
 
-          <button className={`btn btn-xs ${focusMode ? 'btn-primary' : ''}`} onClick={() => setFocusMode((f) => !f)}>
-            <Eye size={14} />
-            {focusMode ? 'خروج از خلوت' : 'خلوت'}
+          <button
+            type="button"
+            className="dock-icon-btn"
+            onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+            title={theme === 'dark' ? 'حالت روشن' : 'حالت تیره'}
+          >
+            {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
           </button>
+        </nav>
+      </div>
 
-          <button className="btn btn-xs" onClick={() => setPaletteOpen(true)} title="Ctrl+K">
-            <Command size={14} />
-          </button>
-
-          <button className="btn btn-xs" onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}>
-            {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
-          </button>
-        </div>
-      </header>
-
-      {toast && (
-        <div
-          style={{
-            position: 'fixed',
-            bottom: '1.2rem',
-            left: '50%',
-            transform: 'translateX(-50%)',
-            background: 'linear-gradient(135deg, #0284c7, #4f46e5)',
-            color: '#fff',
-            padding: '0.6rem 1.15rem',
-            borderRadius: '999px',
-            fontWeight: 700,
-            fontSize: '0.83rem',
-            zIndex: 90,
-            boxShadow: '0 12px 32px rgba(2, 132, 199, 0.45)',
-          }}
-        >
-          {toast}
+      {/* Quick Switcher Modal (Ctrl+K) */}
+      {quickOpen && (
+        <div className="modal-backdrop" onClick={() => setQuickOpen(false)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <input
+              className="input"
+              placeholder="رفتن سریع به بخش موردنظر..."
+              value={quickQuery}
+              onChange={(e) => setQuickQuery(e.target.value)}
+              autoFocus
+            />
+            <div className="list-stack" style={{ marginTop: '0.75rem' }}>
+              {filteredQuickItems.map((it) => (
+                <button
+                  key={it.key}
+                  type="button"
+                  className="dock-btn"
+                  style={{ width: '100%', justifyContent: 'flex-start' }}
+                  onClick={() => {
+                    handleNavigate(it.section, it.domain);
+                    setQuickOpen(false);
+                    setQuickQuery('');
+                  }}
+                >
+                  <span>{it.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       )}
 
-      {/* 3-Column Master Shell */}
-      <div className="shell-columns">
-        {!focusMode && (
-          <LeftTaskDrawer
-            tasks={tasks}
-            collapsed={drawerCollapsed}
-            onToggle={() => setDrawerCollapsed((c) => !c)}
-            nextAction={sysState?.next_action}
-            onRefresh={refreshShell}
-            onNotify={showToast}
-          />
-        )}
-
-        <main className="center-stage">
-          {activeTab === 'triage' && (
-            <TriageChiefView onRefreshShell={refreshShell} onNotify={showToast} />
-          )}
-          {activeTab === 'chat' && (
-            <CommandChatView
-              providers={providers}
-              focusMode={focusMode}
-              onRefreshShell={refreshShell}
-              onNotify={showToast}
-            />
-          )}
-          {activeTab === 'swarm' && (
-            <SwarmMatrixView
-              masterAgents={sysState?.master_agents || {}}
-              runs={swarmRuns}
-              onRefresh={refreshShell}
-              onNotify={showToast}
-            />
-          )}
-          {activeTab === 'router' && (
-            <OmniRouterView
-              providers={providers}
-              rtkEnabled={sysState?.rtk_token_saver ?? true}
-              totalRtkSaved={sysState?.total_rtk_tokens_saved ?? 0}
-              offlineShield={sysState?.offline_shield ?? false}
-              onRefresh={refreshShell}
-              onNotify={showToast}
-            />
-          )}
-          {activeTab === 'dag' && (
-            <IdeaDagView onRefreshTasks={refreshShell} onNotify={showToast} />
-          )}
-          {activeTab === 'calendar' && (
-            <JalaliCalendarView onRefreshShell={refreshShell} onNotify={showToast} />
-          )}
-          {activeTab === 'brain' && (
-            <KnowledgeBrainView onRefreshShell={refreshShell} onNotify={showToast} />
-          )}
-          {activeTab === 'ecosystem' && (
-            <EcosystemEvolutionView onRefreshShell={refreshShell} onNotify={showToast} />
-          )}
-        </main>
-
-        {!focusMode && (
-          <RightAgentInspector
-            systemState={sysState}
-            latestSwarm={swarmRuns[0] || null}
-            memories={memories}
-            onOpenRedZone={(ap) => setRedModalApproval(ap)}
-            onRefresh={refreshShell}
-            onNotify={showToast}
-          />
-        )}
-      </div>
-
-      <RedZoneModal
-        approval={redModalApproval}
-        onClose={() => setRedModalApproval(null)}
-        onCompleted={() => {
-          setRedModalApproval(null);
-          refreshShell();
-          showToast('🔐 عملیات سطح قرمز تأیید و اجرا شد.');
-        }}
-      />
-
-      <CommandPalette
-        open={paletteOpen}
-        onClose={() => setPaletteOpen(false)}
-        onSelectTab={(tb) => setActiveTab(tb)}
-        onToggleShield={toggleOfflineShield}
-        onToggleFocus={() => setFocusMode((f) => !f)}
-        onExportDatasets={handleExportDatasets}
-      />
+      {/* Calm Toast */}
+      {toast && <div className="toast">{toast}</div>}
     </div>
   );
 };
+
+export default App;

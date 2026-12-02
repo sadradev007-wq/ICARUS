@@ -341,7 +341,299 @@ def test_v3_autonomous_harvester_triage_advisor_and_claude_codex_hermes_harness(
         assert "مشاور استراتژیک منتقد" in cat["user_profile_md"]
 
 
+def test_health_os_and_personal_finance_wealth_os():
+    with tempfile.TemporaryDirectory() as tmp:
+        app = _make_test_app(tmp)
+        client = TestClient(app)
 
+        # ---------------- 1. Health & Bio-Performance OS ----------------
+        client.post("/api/health-os/daily", json={"sleep_hours": 6.0, "add_water_ml": 500, "steps": 9200, "stress_level": 4})
+        client.post("/api/health-os/vitals", json={"weight_kg": 75.0, "systolic_bp": 116, "diastolic_bp": 74, "heart_rate_bpm": 62})
+        meal = client.post("/api/health-os/meals", json={"meal_type": "lunch", "title": "چلوکباب"}).json()
+        assert meal["calories"] == 780
+        assert meal["protein_g"] >= 40
+
+        wrk = client.post(
+            "/api/health-os/workouts",
+            json={"activity_type": "running", "title": "دویدن عصرگاهی", "duration_minutes": 40, "intensity": "high"},
+        ).json()
+        assert wrk["calories_burned"] > 300
+
+        med = client.post(
+            "/api/health-os/medications",
+            json={"name": "ویتامین D3", "dosage": "1000 IU", "schedule_label": "ناهار", "stock_remaining": 5},
+        ).json()
+        taken = client.post(f"/api/health-os/medications/{med['id']}/take").json()
+        assert taken["stock_remaining"] == 4
+
+        lab = client.post("/api/health-os/labs", json={"biomarker": "Vitamin D (25-OH)", "value": 19.5}).json()
+        assert lab["status"] == "low"
+
+        hd = client.get("/api/health-os/dashboard").json()
+        assert 20 <= hd["readiness_score"] <= 100
+        assert hd["metabolic"]["bmi"] > 20
+        assert any(a["severity"] == "critical" for a in hd["coach_alerts"])
+
+        f_task = client.post(
+            "/api/health-os/followup-task",
+            json={"title": "پیگیری کمبود ویتامین D", "rationale": "مراجعه به پزشک و تکرار آزمایش"},
+        ).json()
+        assert f_task["local_only"] is True
+
+        slash_h = client.post("/api/chat/send", json={"message": "/health"}).json()
+        assert "گزارش سلامت و انرژی زیستی" in slash_h["assistant_message"]["content"]
+
+        # ---------------- 2. Personal Finance & Wealth OS ----------------
+        acc = client.post(
+            "/api/finance/accounts",
+            json={"name": "کارت ملت", "account_type": "card", "currency": "IRT", "balance": 50_000_000},
+        ).json()
+        assert acc["balance"] == 50_000_000
+
+        # Smart Persian NLP & Bank SMS Rial->Toman parser
+        tx_sms = client.post(
+            "/api/finance/transactions/smart-parse",
+            json={"raw_text": "بانک ملت\nبرداشت: 8,500,000 ریال خرید سوپرمارکت"},
+        ).json()
+        assert tx_sms["amount"] == 850_000
+        assert tx_sms["category"] == "خوراک و سوپرمارکت"
+
+        tx_inc = client.post(
+            "/api/finance/transactions/smart-parse",
+            json={"raw_text": "واریز حقوق و پروژه ۲۵ میلیون تومان"},
+        ).json()
+        assert tx_inc["tx_type"] == "income"
+        assert tx_inc["amount"] == 25_000_000
+
+        client.post("/api/finance/budgets", json={"category": "خوراک و سوپرمارکت", "monthly_limit_irt": 700_000})
+        bill = client.post(
+            "/api/finance/bills",
+            json={"kind": "installment", "title": "قسط وام", "counterparty": "بانک سامان", "amount_irt": 4_000_000, "due_date": "2026-12-03"},
+        ).json()
+        synced_t = client.post(f"/api/finance/bills/{bill['id']}/sync-task").json()
+        assert "سررسید مالی" in synced_t["title"]
+        settled = client.post(f"/api/finance/bills/{bill['id']}/settle").json()
+        assert settled["ok"] is True
+
+        client.post(
+            "/api/finance/investments",
+            json={"symbol": "GOLD18", "name": "طلای ۱۸ عیار", "asset_class": "gold", "quantity": 10, "avg_buy_price_irt": 5_000_000, "current_price_irt": 5_850_000},
+        )
+        goal = client.post(
+            "/api/finance/goals",
+            json={"title": "صندوق اضطراری", "target_amount_irt": 100_000_000, "current_amount_irt": 40_000_000},
+        ).json()
+        goal_up = client.post(f"/api/finance/goals/{goal['id']}/contribute", json={"add_amount_irt": 10_000_000}).json()
+        assert goal_up["current_amount_irt"] == 50_000_000
+
+        fd = client.get("/api/finance/dashboard").json()
+        assert fd["summary"]["net_worth_irt"] > 100_000_000
+        assert any(b["state"] == "over" for b in fd["budgets"])
+
+        csv_resp = client.get("/api/finance/export.csv")
+        assert csv_resp.status_code == 200
+        assert "خوراک و سوپرمارکت" in csv_resp.text
+
+        slash_f = client.post("/api/chat/send", json={"message": "/finance"}).json()
+        assert "گزارش مدیر مالی شخصی" in slash_f["assistant_message"]["content"]
+
+        # Pro Suite: Habits, Fasting, Health CSV, Multi-Currency Transfer, FIRE/Loan Simulator & Life Pulse
+        hab = client.post("/api/health-os/habits/toggle", json={"habit_id": "no-sugar"}).json()
+        assert any(h["id"] == "no-sugar" and h["done_today"] is True for h in hab["habits"])
+        fast = client.post("/api/health-os/fasting", json={"protocol": "16:8", "action": "start"}).json()
+        assert fast["active"] is True and fast["target_hours"] == 16
+        h_csv = client.get("/api/health-os/export.csv")
+        assert h_csv.status_code == 200 and "Vitamin D" in h_csv.text
+
+        acc_usdt = client.post(
+            "/api/finance/accounts",
+            json={"name": "کیف‌پول تتر", "account_type": "crypto_fx", "currency": "USDT", "balance": 100.0},
+        ).json()
+        tr = client.post(
+            "/api/finance/transfer",
+            json={"from_account_id": acc["id"], "to_account_id": acc_usdt["id"], "amount": 8_220_000},
+        ).json()
+        assert tr["ok"] is True and tr["credited"] > 90
+
+        sim = client.post(
+            "/api/finance/simulate",
+            json={"monthly_saving_irt": 20_000_000, "annual_return_pct": 30.0, "years": 5, "loan_principal_irt": 200_000_000, "loan_annual_rate_pct": 23.0, "loan_months": 36},
+        ).json()
+        assert sim["projected_final_irt"] > sim["starting_net_worth_irt"]
+        assert sim["loan"]["monthly_installment_irt"] > 0
+
+        sys_st = client.get("/api/system/state").json()
+        assert "life_pulse" in sys_st and sys_st["life_pulse"]["readiness_score"] >= 20
+
+
+def test_12_pillar_personal_human_health_intelligence_system():
+    with tempfile.TemporaryDirectory() as tmp:
+        app = _make_test_app(tmp)
+        client = TestClient(app)
+
+        # 1. Longitudinal Medical Record with Epistemic Certainty
+        hx = client.post(
+            "/api/health-os/history",
+            json={
+                "record_type": "condition",
+                "title": "کم‌کاری تیروئید تحت کنترل",
+                "certainty_level": "confirmed_diagnosis",
+                "notes": "تحت درمان با لووتیروکسین صبحگاهی",
+            },
+        ).json()
+        assert hx["certainty_level"] == "confirmed_diagnosis"
+
+        # 2. Food-Drug Interaction Checker (Levothyroxine + Coffee/Oatmeal)
+        client.post(
+            "/api/health-os/medications",
+            json={"name": "لووتیروکسین 50mcg", "dosage": "۱ قرص", "schedule_label": "صبح ناشتا", "stock_remaining": 25},
+        )
+        client.post("/api/health-os/meals", json={"meal_type": "breakfast", "title": "اوتمیل و قهوه اسپرسو"})
+
+        # 3. AI Personal Trainer: Strength 1RM, Tonnage & Adaptive Autoregulation under Sleep Deprivation
+        s_logged = client.post(
+            "/api/health-os/trainer/sets",
+            json={"exercise_name": "پرس سینه هالتر", "muscle_group": "سینه", "sets_count": 4, "reps": 6, "weight_kg": 90.0, "rpe": 8.5},
+        ).json()
+        assert s_logged["estimated_1rm"] == 108.0
+        assert s_logged["volume_kg"] == 2160.0
+
+        client.post("/api/health-os/daily", json={"sleep_hours": 5.0, "stress_level": 8})
+        adaptive = client.post("/api/health-os/trainer/adaptive-plan", json={"goal": "hypertrophy"}).json()
+        assert adaptive["adaptive_plan"]["volume_multiplier"] <= 0.75
+        assert "sleep_hours=5.0" in adaptive["adaptive_plan"]["xai_trace"]["inputs_used"]
+
+        # 4. Smart OCR/Text Lab Extractor with mmol/L -> mg/dL Unit Conversion & Clinical Ratios
+        parsed_labs = client.post(
+            "/api/health-os/labs/smart-parse",
+            json={"raw_text": "FBS: 5.5 mmol/L | Triglycerides: 195 mg/dL | HDL: 42 mg/dL | Ferritin: 18 ng/mL"},
+        ).json()
+        assert parsed_labs["extracted_count"] >= 4
+        fbs_item = next(x for x in parsed_labs["extracted_items"] if "FBS" in x["biomarker"])
+        assert 95.0 <= fbs_item["value"] <= 102.0  # 5.5 mmol/L * 18.018 = ~99.1 mg/dL
+        assert any("TG/HDL" in r["name"] for r in parsed_labs["lab_intelligence"]["derived_clinical_ratios"])
+        assert len(parsed_labs["lab_intelligence"]["questions_for_doctor"]) >= 1
+
+        # 5. Sleep Regularity, HRV, Mental/Cognitive & Posture Vision Scan
+        mnt = client.post(
+            "/api/health-os/mental",
+            json={"mood_score": 8, "anxiety_level": 2, "burnout_score": 2, "focus_quality": 9, "mental_energy": 8, "hrv_ms": 64.0, "breathwork_minutes": 10},
+        ).json()
+        assert mnt["hrv_ms"] == 64.0
+
+        pos = client.post(
+            "/api/health-os/posture-scan",
+            json={"scan_type": "squat_form", "head_forward_deg": 14.0, "shoulder_symmetry_score": 82, "hip_alignment_score": 88},
+        ).json()
+        assert pos["overall_form_score"] > 50 and len(pos["findings"]) >= 2
+
+        # 6. Wearables Ingestion & Standard HL7 FHIR R4 Bundle Export
+        wrb = client.post(
+            "/api/health-os/wearables/ingest",
+            json={
+                "source_device": "Dexcom G7 CGM",
+                "protocol": "cgm",
+                "metrics": [{"metric_type": "cgm_glucose", "value": 94.0, "unit": "mg/dL"}],
+            },
+        ).json()
+        assert wrb["ingested_count"] == 1
+
+        fhir = client.get("/api/health-os/fhir-bundle.json").json()
+        assert fhir["resourceType"] == "Bundle" and fhir["total"] >= 5
+
+        # 7. Scientific 5-Point Evidence Search & Digital Human Twin Simulator
+        ev = client.get("/api/health-os/evidence?q=کراتین").json()
+        assert len(ev["items"]) >= 1 and "سطح A" in ev["items"][0]["evidence_strength"]
+
+        twin = client.post(
+            "/api/health-os/digital-twin/simulate",
+            json={"weeks": 12, "daily_calorie_delta_kcal": -350, "protein_g_per_kg": 2.0, "strength_sessions_per_week": 4, "cardio_minutes_per_week": 150, "sleep_hours_per_night": 7.8},
+        ).json()
+        assert twin["net_changes"]["fat_mass_delta_kg"] < 0
+        assert twin["net_changes"]["vo2max_delta"] > 0
+
+        # 8. Multi-Agent Council + Emergency Red-Flag Triage + /health-council Slash Command
+        council = client.post("/api/health-os/council", json={"question": "درد قفسه سینه هنگام دویدن"}).json()
+        assert len(council["agents"]) == 8
+        assert council["safety_gate"]["status"] == "emergency_alert"
+
+        slash_hc = client.post("/api/chat/send", json={"message": "/health-council بررسی ریکاوری امروز"}).json()
+        assert "شورای چندعاملی هوش سلامت" in slash_hc["assistant_message"]["content"]
+
+        # Verify full dashboard includes food-drug trigger on Levothyroxine + Coffee/Oatmeal
+        hd = client.get("/api/health-os/dashboard").json()
+        interactions = hd["intelligence"]["ai_nutritionist"]["food_drug_interactions"]
+        assert any("لووتیروکسین" in ix["medication"] and len(ix["triggered_in_today_meals"]) >= 1 for ix in interactions)
+
+
+def test_12_agent_universal_financial_intelligence_system():
+    with tempfile.TemporaryDirectory() as tmp:
+        app = _make_test_app(tmp)
+        client = TestClient(app)
+
+        # 1. Liabilities + Debt Avalanche vs Snowball Mathematical Comparison
+        client.post(
+            "/api/finance/liabilities",
+            json={"title": "وام اضطراری نرخ بالا", "lender": "پلتفرم اعتباری", "principal_balance_irt": 90_000_000, "annual_interest_rate_pct": 36.0, "remaining_months": 24},
+        )
+        client.post(
+            "/api/finance/liabilities",
+            json={"title": "وام کوچک نرخ پایین", "lender": "صندوق قرض‌الحسنه", "principal_balance_irt": 12_000_000, "annual_interest_rate_pct": 4.0, "remaining_months": 18},
+        )
+        debt_cmp = client.post("/api/finance/debt-strategies", json={"extra_monthly_payment_irt": 4_000_000}).json()
+        assert debt_cmp["avalanche"]["total_interest_irt"] <= debt_cmp["snowball"]["total_interest_irt"]
+        assert debt_cmp["interest_saved_by_avalanche_irt"] >= 0
+
+        # 2. Best / Base / Worst Inflation-Adjusted Real Purchasing Power Scenarios (Fisher Equation)
+        scen = client.post(
+            "/api/finance/scenarios",
+            json={"monthly_saving_irt": 25_000_000, "monthly_expense_today_irt": 35_000_000, "years": 10, "inflation_pct": 32.0, "base_nominal_return_pct": 39.0},
+        ).json()
+        assert scen["scenarios"]["best_case"]["future_real_purchasing_power_irt"] > scen["scenarios"]["base_case"]["future_real_purchasing_power_irt"]
+        assert scen["scenarios"]["base_case"]["future_real_purchasing_power_irt"] > scen["scenarios"]["worst_case"]["future_real_purchasing_power_irt"]
+
+        # 3. Tax & Insurance Organizers with Non-Legal-Advice Guardrail
+        tax = client.post(
+            "/api/finance/tax",
+            json={"tax_year": "1405", "jurisdiction": "IR", "gross_amount_irt": 900_000_000, "deductible_amount_irt": 150_000_000, "exempt_amount_irt": 240_000_000},
+        ).json()
+        assert tax["estimated_tax_irt"] > 0
+        ins = client.post(
+            "/api/finance/insurance",
+            json={"policy_type": "health", "provider": "بیمه البرز", "coverage_amount_irt": 600_000_000, "annual_premium_irt": 15_000_000},
+        ).json()
+        assert ins["coverage_amount_irt"] == 600_000_000
+
+        # 4. Fraud, Scam, Ponzi & Phishing Detector
+        scam = client.post(
+            "/api/finance/fraud-check",
+            json={"offer_text": "سود تضمینی ماهانه ۱۵ درصد دلاری بدون ریسک + نصب فایل APK ابلاغیه و ارسال ۱۲ کلمه seed phrase"},
+        ).json()
+        assert scam["risk_level"] == "critical" and scam["risk_score"] >= 80 and len(scam["red_flags"]) >= 2
+
+        # 5. Mandatory Explicit User Authorization Gate (Pending -> Approved)
+        prop = client.post(
+            "/api/finance/approvals",
+            json={"action_type": "rebalance_portfolio", "summary": "بازتوازن ۱۵٪ به صندوق طلا", "payload": {"bucket": "gold"}},
+        ).json()
+        assert prop["status"] == "pending_approval"
+        decided = client.post(f"/api/finance/approvals/{prop['id']}/decide", json={"decision": "approve"}).json()
+        assert decided["status"] == "approved_executed"
+
+        # 6. Financial Literacy Progress & Longitudinal Backup Export
+        edu = client.post("/api/finance/education/edu-fraud-ponzi/complete").json()
+        assert "edu-fraud-ponzi" in edu["completed_education_ids"]
+        bkp = client.get("/api/finance/backup.json").json()
+        assert "intelligence" in bkp["dashboard"]
+        assert len(bkp["dashboard"]["intelligence"]["risk_and_stress"]["stress_tests"]) == 4
+
+        # 7. 12-Agent Financial Intelligence Orchestrator (API + /finance-council Slash Command)
+        council = client.post("/api/finance/council", json={"query": "پیشنهاد سود تضمینی ماهانه ۱۰ درصد دلاری"}).json()
+        assert len(council["agents"]) == 11  # Agents B through L coordinated by Orchestrator A = 12 agents total
+        assert council["fraud_check"]["risk_level"] == "critical"
+
+        slash_fc = client.post("/api/chat/send", json={"message": "/finance-council بررسی ریسک تورم و بدهی"}).json()
+        assert "شورای ۱۲عاملی هوش مالی" in slash_fc["assistant_message"]["content"]
 
 
 def test_harness_execution_event_ingestion_is_authenticated_and_idempotent(monkeypatch):

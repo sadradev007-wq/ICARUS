@@ -19,7 +19,9 @@ from .config import IcarusSettings, utc_now_iso
 from .connectors import ConnectorsAndDaemonHub
 from .db import IcarusDB
 from .evolution import SelfEvolutionAndDatasetStudio
+from .finance import PersonalFinanceAndWealthEngine
 from .harness_loop import SLASH_COMMANDS_CATALOG, ClaudeCodexHermesHarness
+from .health import HealthAndBioPerformanceEngine
 from .intake_advisor import OMH_LANES, AutonomousIntakeAndAdvisor
 from .jalali import build_jalali_month_grid, describe_date, gregorian_to_jalali
 from .memory import MindMemoryEngine
@@ -49,17 +51,22 @@ class IcarusKernel:
             self.db, self.settings, self.policy, self.tasks, self.memory
         )
         self.evolution = SelfEvolutionAndDatasetStudio(self.db, self.settings, self.policy)
+        self.health = HealthAndBioPerformanceEngine(self.db, self.settings, self.policy, self.tasks)
+        self.finance = PersonalFinanceAndWealthEngine(self.db, self.settings, self.policy, self.tasks)
         self.advisor = AutonomousIntakeAndAdvisor(
             self.db, self.settings, self.policy, self.router, self.memory, self.tasks, self.swarm
         )
         self.harness = ClaudeCodexHermesHarness(
-            self.db, self.settings, self.policy, self.router, self.memory, self.advisor, self.swarm
+            self.db, self.settings, self.policy, self.router, self.memory, self.advisor, self.swarm,
+            health=self.health, finance=self.finance,
         )
         self._ws_clients: set[WebSocket] = set()
         self.swarm.subscribe(self.broadcast_event)
 
         if seed_demo:
             self._seed_initial_workspace_if_empty()
+            self.health.seed_demo_if_empty()
+            self.finance.seed_demo_if_empty()
 
     async def broadcast_event(self, payload: dict[str, Any]) -> None:
         dead: list[WebSocket] = []
@@ -340,6 +347,286 @@ class SkillCreateReq(BaseModel):
     category: str = "custom"
 
 
+# ---------------- Health & Finance Request Schemas ----------------
+
+class HealthDailyPatchReq(BaseModel):
+    iso_date: Optional[str] = None
+    sleep_hours: Optional[float] = None
+    sleep_quality: Optional[int] = None
+    add_water_ml: int = 0
+    water_ml: Optional[int] = None
+    steps: Optional[int] = None
+    mood_score: Optional[int] = None
+    energy_score: Optional[int] = None
+    stress_level: Optional[int] = None
+    notes: Optional[str] = None
+
+
+class HealthVitalReq(BaseModel):
+    weight_kg: Optional[float] = None
+    systolic_bp: Optional[int] = None
+    diastolic_bp: Optional[int] = None
+    heart_rate_bpm: Optional[int] = None
+    blood_glucose_mg_dl: Optional[float] = None
+    spo2_pct: Optional[float] = None
+    body_temp_c: Optional[float] = None
+    notes: str = ""
+
+
+class HealthMealReq(BaseModel):
+    meal_type: str = "lunch"
+    title: str
+    calories: Optional[int] = None
+    protein_g: Optional[float] = None
+    carbs_g: Optional[float] = None
+    fat_g: Optional[float] = None
+
+
+class HealthWorkoutReq(BaseModel):
+    activity_type: str = "strength"
+    title: str
+    duration_minutes: int = 30
+    calories_burned: Optional[int] = None
+    intensity: str = "moderate"
+    notes: str = ""
+
+
+class HealthMedicationReq(BaseModel):
+    name: str
+    dosage: str = ""
+    schedule_label: str = "صبح همراه صبحانه"
+    stock_remaining: int = 30
+
+
+class HealthLabReq(BaseModel):
+    biomarker: str
+    value: float
+    unit: Optional[str] = None
+    ref_min: Optional[float] = None
+    ref_max: Optional[float] = None
+    notes: str = ""
+
+
+class HealthFollowupReq(BaseModel):
+    title: str
+    rationale: str
+
+
+class HealthMedicalHistoryReq(BaseModel):
+    record_type: str = "condition"
+    title: str
+    severity_or_status: str = "active"
+    onset_date: str = ""
+    certainty_level: str = "self_reported"
+    notes: str = ""
+
+
+class HealthStrengthSetReq(BaseModel):
+    exercise_name: str
+    muscle_group: str = "full_body"
+    sets_count: int = 3
+    reps: int = 10
+    weight_kg: float = 20.0
+    rpe: float = 7.5
+    rest_seconds: int = 90
+    notes: str = ""
+
+
+class HealthAdaptivePlanReq(BaseModel):
+    goal: str = "hypertrophy"
+
+
+class HealthLabSmartParseReq(BaseModel):
+    raw_text: str
+    test_date: Optional[str] = None
+
+
+class HealthMentalLogReq(BaseModel):
+    mood_score: int = 7
+    anxiety_level: int = 3
+    burnout_score: int = 3
+    focus_quality: int = 7
+    mental_energy: int = 7
+    hrv_ms: Optional[float] = None
+    sleep_bedtime: str = "23:30"
+    sleep_waketime: str = "07:00"
+    breathwork_minutes: int = 0
+    notes: str = ""
+
+
+class HealthPostureScanReq(BaseModel):
+    scan_type: str = "posture_static"
+    head_forward_deg: float = 8.0
+    shoulder_symmetry_score: int = 88
+    hip_alignment_score: int = 90
+    notes: str = ""
+
+
+class HealthWearableIngestReq(BaseModel):
+    source_device: str = "Apple Watch / HealthKit"
+    protocol: str = "apple_healthkit"
+    metrics: list[dict[str, Any]]
+
+
+class HealthDigitalTwinReq(BaseModel):
+    weeks: int = 12
+    daily_calorie_delta_kcal: int = -300
+    protein_g_per_kg: float = 1.8
+    strength_sessions_per_week: int = 4
+    cardio_minutes_per_week: int = 120
+    sleep_hours_per_night: float = 7.5
+    daily_breathwork_minutes: int = 10
+
+
+class HealthCouncilReq(BaseModel):
+    question: str = ""
+
+
+class FinanceAccountReq(BaseModel):
+    name: str
+    account_type: str = "card"
+    currency: str = "IRT"
+    balance: float = 0.0
+    institution: str = ""
+    is_asset: bool = True
+
+
+class FinanceTxReq(BaseModel):
+    tx_type: str = "expense"
+    category: str = "خوراک و سوپرمارکت"
+    amount: float
+    currency: str = "IRT"
+    account_id: Optional[str] = None
+    title: str
+    merchant_or_party: str = ""
+    notes: str = ""
+    tx_date: Optional[str] = None
+
+
+class FinanceNaturalTxReq(BaseModel):
+    raw_text: str
+    account_id: Optional[str] = None
+
+
+class FinanceBudgetReq(BaseModel):
+    category: str
+    monthly_limit_irt: float
+    alert_pct: int = 80
+
+
+class FinanceBillDebtReq(BaseModel):
+    kind: str = "bill"
+    title: str
+    counterparty: str = ""
+    amount_irt: float
+    due_date: str
+    recurrence: str = "monthly"
+
+
+class FinanceInvestmentReq(BaseModel):
+    symbol: str
+    name: str
+    asset_class: str = "gold"
+    quantity: float
+    avg_buy_price_irt: float
+    current_price_irt: float
+
+
+class FinanceGoalReq(BaseModel):
+    title: str
+    target_amount_irt: float
+    current_amount_irt: float = 0.0
+    target_date: Optional[str] = None
+
+
+class FinanceGoalContributeReq(BaseModel):
+    add_amount_irt: float
+
+
+class FinanceTransferReq(BaseModel):
+    from_account_id: str
+    to_account_id: str
+    amount: float
+    note: str = ""
+
+
+class FinanceSimReq(BaseModel):
+    monthly_saving_irt: float = 20_000_000
+    annual_return_pct: float = 28.0
+    years: int = 5
+    loan_principal_irt: float = 200_000_000
+    loan_annual_rate_pct: float = 23.0
+    loan_months: int = 36
+
+
+class FinanceCouncilReq(BaseModel):
+    query: str = ""
+
+
+class FinanceLiabilityReq(BaseModel):
+    title: str
+    lender: str = ""
+    principal_balance_irt: float
+    annual_interest_rate_pct: float = 23.0
+    minimum_payment_irt: float = 0.0
+    remaining_months: int = 24
+    due_day: int = 5
+
+
+class FinanceDebtStrategyReq(BaseModel):
+    extra_monthly_payment_irt: float = 3_000_000
+
+
+class FinanceTaxRecordReq(BaseModel):
+    tax_year: str = "1405"
+    jurisdiction: str = "IR"
+    income_category: str = "freelance_software_engineering"
+    gross_amount_irt: float
+    deductible_amount_irt: float = 0.0
+    exempt_amount_irt: float = 240_000_000.0
+    notes: str = ""
+
+
+class FinanceInsuranceReq(BaseModel):
+    policy_type: str = "health_supplementary"
+    provider: str
+    coverage_amount_irt: float
+    annual_premium_irt: float
+    renewal_date: str = ""
+    notes: str = ""
+
+
+class FinanceWealthScenariosReq(BaseModel):
+    monthly_saving_irt: float = 20_000_000
+    monthly_expense_today_irt: float = 35_000_000
+    years: int = 10
+    inflation_pct: float = 32.0
+    base_nominal_return_pct: float = 38.0
+
+
+class FinanceFraudCheckReq(BaseModel):
+    offer_text: str
+
+
+class FinanceApprovalProposeReq(BaseModel):
+    action_type: str = "rebalance_portfolio"
+    summary: str
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class FinanceApprovalDecideReq(BaseModel):
+    decision: str = "approve"
+
+
+class HealthHabitToggleReq(BaseModel):
+    habit_id: str
+
+
+class HealthFastingReq(BaseModel):
+    protocol: str = "16:8"
+    action: str = "start"
+
+
 def _require_harness_event_token(authorization: Optional[str]) -> None:
     """Fail closed unless the caller presents the configured high-entropy bearer token."""
     expected = os.environ.get("ICARUS_HARNESS_EVENT_TOKEN", "")
@@ -374,8 +661,10 @@ def create_app(settings: Optional[IcarusSettings] = None, *, seed_demo: bool = T
         pending_approvals = kernel.db.query_all("SELECT * FROM approvals WHERE status = 'pending' ORDER BY created_at DESC")
         recent_checkpoints = kernel.db.query_all("SELECT * FROM checkpoints WHERE undone = 0 ORDER BY created_at DESC LIMIT 12")
         triage_board = kernel.advisor.get_enriched_triage_board()
+        h_dash = kernel.health.get_dashboard()
+        f_dash = kernel.finance.get_dashboard()
         return {
-            "version": "3.0.0",
+            "version": "3.1.0",
             "today": today_dual,
             "execution_mode": kernel.policy.execution_mode,
             "offline_shield": kernel.policy.offline_shield,
@@ -387,6 +676,17 @@ def create_app(settings: Optional[IcarusSettings] = None, *, seed_demo: bool = T
             "audit_chain": kernel.policy.verify_audit_chain(),
             "task_counts": snap_v2["counts"],
             "triage_summary": triage_board["counts"],
+            "life_pulse": {
+                "readiness_score": h_dash["readiness_score"],
+                "sleep_hours": h_dash["daily_log"]["sleep_hours"],
+                "water_ml": h_dash["daily_log"]["water_ml"],
+                "health_alerts_count": len(h_dash["coach_alerts"]),
+                "financial_health_score": f_dash["summary"]["financial_health_score"],
+                "net_worth_irt": f_dash["summary"]["net_worth_irt"],
+                "runway_months": f_dash["summary"]["runway_months"],
+                "savings_rate_pct": f_dash["summary"]["savings_rate_pct"],
+                "finance_alerts_count": len([a for a in f_dash["cfo_alerts"] if a["severity"] != "positive"]),
+            },
             "next_action": kernel.tasks.suggest_next_action(),
             "pending_approvals": pending_approvals,
             "recent_checkpoints": recent_checkpoints,
@@ -1078,9 +1378,418 @@ def create_app(settings: Optional[IcarusSettings] = None, *, seed_demo: bool = T
     async def grep_codebase(q: str) -> dict[str, Any]:
         return {"hits": kernel.harness.grep_workspace(q)}
 
+    # ---------------- Health & Bio-Performance OS Endpoints ----------------
+
+    @app.get("/api/health-os/dashboard")
+    async def get_health_dashboard() -> dict[str, Any]:
+        return kernel.health.get_dashboard()
+
+    @app.post("/api/health-os/profile")
+    async def update_health_profile(patch: dict[str, Any]) -> dict[str, Any]:
+        return kernel.health.update_profile(patch)
+
+    @app.post("/api/health-os/daily")
+    async def update_health_daily(req: HealthDailyPatchReq) -> dict[str, Any]:
+        return kernel.health.update_daily_log(
+            iso_date=req.iso_date,
+            sleep_hours=req.sleep_hours,
+            sleep_quality=req.sleep_quality,
+            add_water_ml=req.add_water_ml,
+            water_ml=req.water_ml,
+            steps=req.steps,
+            mood_score=req.mood_score,
+            energy_score=req.energy_score,
+            stress_level=req.stress_level,
+            notes=req.notes,
+        )
+
+    @app.post("/api/health-os/vitals")
+    async def add_health_vital(req: HealthVitalReq) -> dict[str, Any]:
+        return kernel.health.log_vitals(
+            weight_kg=req.weight_kg,
+            systolic_bp=req.systolic_bp,
+            diastolic_bp=req.diastolic_bp,
+            heart_rate_bpm=req.heart_rate_bpm,
+            blood_glucose_mg_dl=req.blood_glucose_mg_dl,
+            spo2_pct=req.spo2_pct,
+            body_temp_c=req.body_temp_c,
+            notes=req.notes,
+        )
+
+    @app.post("/api/health-os/meals")
+    async def add_health_meal(req: HealthMealReq) -> dict[str, Any]:
+        return kernel.health.log_meal(
+            req.meal_type,
+            req.title,
+            calories=req.calories,
+            protein_g=req.protein_g,
+            carbs_g=req.carbs_g,
+            fat_g=req.fat_g,
+        )
+
+    @app.post("/api/health-os/workouts")
+    async def add_health_workout(req: HealthWorkoutReq) -> dict[str, Any]:
+        return kernel.health.log_workout(
+            req.activity_type,
+            req.title,
+            duration_minutes=req.duration_minutes,
+            calories_burned=req.calories_burned,
+            intensity=req.intensity,
+            notes=req.notes,
+        )
+
+    @app.post("/api/health-os/medications")
+    async def add_health_medication(req: HealthMedicationReq) -> dict[str, Any]:
+        return kernel.health.add_medication(req.name, req.dosage, req.schedule_label, req.stock_remaining)
+
+    @app.post("/api/health-os/medications/{med_id}/take")
+    async def take_health_medication(med_id: str) -> dict[str, Any]:
+        try:
+            return kernel.health.take_medication(med_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+
+    @app.post("/api/health-os/labs")
+    async def add_health_lab(req: HealthLabReq) -> dict[str, Any]:
+        return kernel.health.add_lab_result(
+            req.biomarker,
+            req.value,
+            unit=req.unit,
+            ref_min=req.ref_min,
+            ref_max=req.ref_max,
+            notes=req.notes,
+        )
+
+    @app.post("/api/health-os/followup-task")
+    async def create_health_followup_task(req: HealthFollowupReq) -> dict[str, Any]:
+        t = kernel.health.create_followup_task_from_health(req.title, req.rationale)
+        await kernel.broadcast_event({"type": "tasks_updated"})
+        return t
+
+    @app.post("/api/health-os/habits/toggle")
+    async def toggle_health_habit(req: HealthHabitToggleReq) -> dict[str, Any]:
+        return {"habits": kernel.health.toggle_habit(req.habit_id)}
+
+    @app.post("/api/health-os/fasting")
+    async def update_health_fasting(req: HealthFastingReq) -> dict[str, Any]:
+        return kernel.health.update_fasting(req.protocol, req.action)
+
+    @app.get("/api/health-os/export.csv")
+    async def export_health_csv() -> PlainTextResponse:
+        return PlainTextResponse(
+            kernel.health.export_health_csv(),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="icarus-health-records.csv"'},
+        )
+
+    @app.post("/api/health-os/history")
+    async def add_health_medical_history(req: HealthMedicalHistoryReq) -> dict[str, Any]:
+        return kernel.health.intelligence.add_medical_history(
+            record_type=req.record_type,
+            title=req.title,
+            severity_or_status=req.severity_or_status,
+            onset_date=req.onset_date,
+            certainty_level=req.certainty_level,
+            notes=req.notes,
+        )
+
+    @app.post("/api/health-os/trainer/sets")
+    async def add_health_strength_set(req: HealthStrengthSetReq) -> dict[str, Any]:
+        return kernel.health.intelligence.log_strength_set(
+            exercise_name=req.exercise_name,
+            muscle_group=req.muscle_group,
+            sets_count=req.sets_count,
+            reps=req.reps,
+            weight_kg=req.weight_kg,
+            rpe=req.rpe,
+            rest_seconds=req.rest_seconds,
+            notes=req.notes,
+        )
+
+    @app.post("/api/health-os/trainer/adaptive-plan")
+    async def build_health_adaptive_plan(req: HealthAdaptivePlanReq) -> dict[str, Any]:
+        snap = kernel.health.get_base_snapshot()
+        return kernel.health.intelligence.get_trainer_analytics(goal=req.goal, readiness_score=snap["readiness_score"])
+
+    @app.post("/api/health-os/labs/smart-parse")
+    async def smart_parse_health_labs(req: HealthLabSmartParseReq) -> dict[str, Any]:
+        return kernel.health.intelligence.parse_lab_report_text(req.raw_text, test_date=req.test_date)
+
+    @app.post("/api/health-os/mental")
+    async def add_health_mental_log(req: HealthMentalLogReq) -> dict[str, Any]:
+        return kernel.health.intelligence.log_mental_recovery(
+            mood_score=req.mood_score,
+            anxiety_level=req.anxiety_level,
+            burnout_score=req.burnout_score,
+            focus_quality=req.focus_quality,
+            mental_energy=req.mental_energy,
+            hrv_ms=req.hrv_ms,
+            sleep_bedtime=req.sleep_bedtime,
+            sleep_waketime=req.sleep_waketime,
+            breathwork_minutes=req.breathwork_minutes,
+            notes=req.notes,
+        )
+
+    @app.post("/api/health-os/posture-scan")
+    async def add_health_posture_scan(req: HealthPostureScanReq) -> dict[str, Any]:
+        return kernel.health.intelligence.log_posture_scan(
+            scan_type=req.scan_type,
+            head_forward_deg=req.head_forward_deg,
+            shoulder_symmetry_score=req.shoulder_symmetry_score,
+            hip_alignment_score=req.hip_alignment_score,
+            notes=req.notes,
+        )
+
+    @app.post("/api/health-os/wearables/ingest")
+    async def ingest_health_wearable_stream(req: HealthWearableIngestReq) -> dict[str, Any]:
+        return kernel.health.intelligence.ingest_wearable_stream(
+            source_device=req.source_device,
+            protocol=req.protocol,
+            metrics=req.metrics,
+        )
+
+    @app.get("/api/health-os/fhir-bundle.json")
+    async def export_health_fhir_bundle() -> dict[str, Any]:
+        return kernel.health.intelligence.export_fhir_r4_bundle()
+
+    @app.get("/api/health-os/evidence")
+    async def search_health_scientific_evidence(q: str = "") -> dict[str, Any]:
+        return {"items": kernel.health.intelligence.query_scientific_evidence(q)}
+
+    @app.post("/api/health-os/digital-twin/simulate")
+    async def simulate_health_digital_twin(req: HealthDigitalTwinReq) -> dict[str, Any]:
+        return kernel.health.intelligence.simulate_digital_twin(
+            weeks=req.weeks,
+            daily_calorie_delta_kcal=req.daily_calorie_delta_kcal,
+            protein_g_per_kg=req.protein_g_per_kg,
+            strength_sessions_per_week=req.strength_sessions_per_week,
+            cardio_minutes_per_week=req.cardio_minutes_per_week,
+            sleep_hours_per_night=req.sleep_hours_per_night,
+            daily_breathwork_minutes=req.daily_breathwork_minutes,
+        )
+
+    @app.post("/api/health-os/council")
+    async def run_health_multi_agent_council(req: HealthCouncilReq) -> dict[str, Any]:
+        return kernel.health.intelligence.run_multi_agent_council(req.question)
+
+    @app.post("/api/health-os/privacy")
+    async def update_health_privacy_mode(patch: dict[str, Any]) -> dict[str, Any]:
+        cur = kernel.db.get_setting("health_privacy_mode", {"strict_local_only": True, "anonymize_exports": True, "allow_cloud_research": False})
+        merged = {**cur, **patch}
+        kernel.db.set_setting("health_privacy_mode", merged)
+        return merged
+
+    # ---------------- Personal Finance & Wealth OS Endpoints ----------------
+
+    @app.get("/api/finance/dashboard")
+    async def get_finance_dashboard() -> dict[str, Any]:
+        return kernel.finance.get_dashboard()
+
+    @app.post("/api/finance/fx-rates")
+    async def update_finance_fx_rates(rates: dict[str, float]) -> dict[str, Any]:
+        return {"fx_rates": kernel.finance.update_fx_rates(rates)}
+
+    @app.post("/api/finance/accounts")
+    async def create_finance_account(req: FinanceAccountReq) -> dict[str, Any]:
+        return kernel.finance.create_account(
+            req.name, req.account_type, req.currency, req.balance, institution=req.institution, is_asset=req.is_asset
+        )
+
+    @app.post("/api/finance/transactions")
+    async def add_finance_tx(req: FinanceTxReq) -> dict[str, Any]:
+        try:
+            return kernel.finance.add_transaction(
+                tx_type=req.tx_type,
+                category=req.category,
+                amount=req.amount,
+                currency=req.currency,
+                account_id=req.account_id,
+                title=req.title,
+                merchant_or_party=req.merchant_or_party,
+                notes=req.notes,
+                tx_date=req.tx_date,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    @app.post("/api/finance/transactions/smart-parse")
+    async def smart_parse_finance_tx(req: FinanceNaturalTxReq) -> dict[str, Any]:
+        try:
+            return kernel.finance.ingest_natural_text_or_sms(req.raw_text, account_id=req.account_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    @app.post("/api/finance/budgets")
+    async def set_finance_budget(req: FinanceBudgetReq) -> dict[str, Any]:
+        return kernel.finance.set_budget(req.category, req.monthly_limit_irt, req.alert_pct)
+
+    @app.post("/api/finance/bills")
+    async def add_finance_bill(req: FinanceBillDebtReq) -> dict[str, Any]:
+        return kernel.finance.add_bill_or_debt(
+            kind=req.kind,
+            title=req.title,
+            counterparty=req.counterparty,
+            amount_irt=req.amount_irt,
+            due_date=req.due_date,
+            recurrence=req.recurrence,
+        )
+
+    @app.post("/api/finance/bills/{bill_id}/settle")
+    async def settle_finance_bill(bill_id: str) -> dict[str, Any]:
+        try:
+            return kernel.finance.settle_bill_or_debt(bill_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+
+    @app.post("/api/finance/bills/{bill_id}/sync-task")
+    async def sync_finance_bill_task(bill_id: str) -> dict[str, Any]:
+        try:
+            t = kernel.finance.sync_bill_to_task_radar(bill_id)
+            await kernel.broadcast_event({"type": "tasks_updated"})
+            return t
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+
+    @app.post("/api/finance/investments")
+    async def add_finance_investment(req: FinanceInvestmentReq) -> dict[str, Any]:
+        return kernel.finance.upsert_investment(
+            req.symbol, req.name, req.asset_class, req.quantity, req.avg_buy_price_irt, req.current_price_irt
+        )
+
+    @app.post("/api/finance/goals")
+    async def add_finance_goal(req: FinanceGoalReq) -> dict[str, Any]:
+        return kernel.finance.create_goal(
+            req.title, req.target_amount_irt, current_amount_irt=req.current_amount_irt, target_date=req.target_date
+        )
+
+    @app.post("/api/finance/goals/{goal_id}/contribute")
+    async def contribute_finance_goal(goal_id: str, req: FinanceGoalContributeReq) -> dict[str, Any]:
+        try:
+            return kernel.finance.contribute_to_goal(goal_id, req.add_amount_irt)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+
+    @app.post("/api/finance/transfer")
+    async def transfer_finance_funds(req: FinanceTransferReq) -> dict[str, Any]:
+        try:
+            return kernel.finance.transfer_between_accounts(
+                req.from_account_id, req.to_account_id, req.amount, req.note
+            )
+        except (KeyError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    @app.post("/api/finance/simulate")
+    async def simulate_finance_wealth(req: FinanceSimReq) -> dict[str, Any]:
+        return kernel.finance.simulate_wealth_and_loan(
+            monthly_saving_irt=req.monthly_saving_irt,
+            annual_return_pct=req.annual_return_pct,
+            years=req.years,
+            loan_principal_irt=req.loan_principal_irt,
+            loan_annual_rate_pct=req.loan_annual_rate_pct,
+            loan_months=req.loan_months,
+        )
+
+    @app.get("/api/finance/export.csv")
+    async def export_finance_csv() -> PlainTextResponse:
+        csv_body = kernel.finance.export_transactions_csv()
+        return PlainTextResponse(
+            csv_body,
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="icarus-finance-ledger.csv"'},
+        )
+
+    @app.post("/api/finance/profile")
+    async def update_finance_intelligence_profile(patch: dict[str, Any]) -> dict[str, Any]:
+        return kernel.finance.intelligence.update_financial_profile(patch)
+
+    @app.post("/api/finance/council")
+    async def run_finance_intelligence_council(req: FinanceCouncilReq) -> dict[str, Any]:
+        return kernel.finance.intelligence.run_financial_intelligence_council(req.query)
+
+    @app.post("/api/finance/liabilities")
+    async def add_finance_liability(req: FinanceLiabilityReq) -> dict[str, Any]:
+        return kernel.finance.intelligence.add_liability(
+            title=req.title,
+            lender=req.lender,
+            principal_balance_irt=req.principal_balance_irt,
+            annual_interest_rate_pct=req.annual_interest_rate_pct,
+            minimum_payment_irt=req.minimum_payment_irt,
+            remaining_months=req.remaining_months,
+            due_day=req.due_day,
+        )
+
+    @app.post("/api/finance/debt-strategies")
+    async def compare_finance_debt_strategies(req: FinanceDebtStrategyReq) -> dict[str, Any]:
+        return kernel.finance.intelligence.compare_debt_strategies(req.extra_monthly_payment_irt)
+
+    @app.post("/api/finance/tax")
+    async def add_finance_tax_record(req: FinanceTaxRecordReq) -> dict[str, Any]:
+        return kernel.finance.intelligence.add_tax_record(
+            tax_year=req.tax_year,
+            jurisdiction=req.jurisdiction,
+            income_category=req.income_category,
+            gross_amount_irt=req.gross_amount_irt,
+            deductible_amount_irt=req.deductible_amount_irt,
+            exempt_amount_irt=req.exempt_amount_irt,
+            notes=req.notes,
+        )
+
+    @app.post("/api/finance/insurance")
+    async def add_finance_insurance_policy(req: FinanceInsuranceReq) -> dict[str, Any]:
+        return kernel.finance.intelligence.add_insurance_policy(
+            policy_type=req.policy_type,
+            provider=req.provider,
+            coverage_amount_irt=req.coverage_amount_irt,
+            annual_premium_irt=req.annual_premium_irt,
+            renewal_date=req.renewal_date,
+            notes=req.notes,
+        )
+
+    @app.post("/api/finance/scenarios")
+    async def simulate_finance_multi_scenarios(req: FinanceWealthScenariosReq) -> dict[str, Any]:
+        snap = kernel.finance.get_base_snapshot()
+        return kernel.finance.intelligence.simulate_multi_scenario_wealth(
+            starting_net_worth_irt=snap["summary"]["net_worth_irt"],
+            monthly_saving_irt=req.monthly_saving_irt,
+            monthly_expense_today_irt=req.monthly_expense_today_irt,
+            years=req.years,
+            inflation_pct=req.inflation_pct,
+            base_nominal_return_pct=req.base_nominal_return_pct,
+        )
+
+    @app.post("/api/finance/fraud-check")
+    async def check_finance_fraud_or_scam(req: FinanceFraudCheckReq) -> dict[str, Any]:
+        return kernel.finance.intelligence.evaluate_scam_or_offer(req.offer_text)
+
+    @app.post("/api/finance/approvals")
+    async def propose_finance_sensitive_action(req: FinanceApprovalProposeReq) -> dict[str, Any]:
+        return kernel.finance.intelligence.propose_sensitive_action(req.action_type, req.summary, req.payload)
+
+    @app.post("/api/finance/approvals/{approval_id}/decide")
+    async def decide_finance_sensitive_action(approval_id: str, req: FinanceApprovalDecideReq) -> dict[str, Any]:
+        try:
+            return kernel.finance.intelligence.decide_sensitive_action(approval_id, req.decision)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+
+    @app.post("/api/finance/education/{module_id}/complete")
+    async def complete_finance_education_module(module_id: str) -> dict[str, Any]:
+        prof = kernel.finance.intelligence._ensure_financial_profile()
+        done = list(dict.fromkeys([*(prof.get("completed_education_ids") or []), module_id]))
+        return kernel.finance.intelligence.update_financial_profile({"completed_education_ids": done})
+
+    @app.get("/api/finance/backup.json")
+    async def export_finance_longitudinal_backup() -> dict[str, Any]:
+        return {
+            "exported_at": utc_now_iso(),
+            "privacy_notice": "Local-first encrypted-ready longitudinal financial export (never includes banking credentials/OTPs).",
+            "dashboard": kernel.finance.get_dashboard(),
+        }
+
     # ---------------- Live WebSocket Event Stream ----------------
 
     @app.websocket("/api/ws")
+    @app.websocket("/ws/events")
     async def websocket_stream(ws: WebSocket) -> None:
         await ws.accept()
         kernel._ws_clients.add(ws)

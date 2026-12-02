@@ -292,6 +292,269 @@ CREATE TABLE IF NOT EXISTS hermes_skills (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+-- ---------------- Health & Bio-Performance OS Tables ----------------
+
+CREATE TABLE IF NOT EXISTS health_daily_logs (
+    iso_date TEXT PRIMARY KEY,
+    sleep_hours REAL NOT NULL DEFAULT 7.5,
+    sleep_quality INTEGER NOT NULL DEFAULT 4,
+    water_ml INTEGER NOT NULL DEFAULT 0,
+    steps INTEGER NOT NULL DEFAULT 0,
+    mood_score INTEGER NOT NULL DEFAULT 4,
+    energy_score INTEGER NOT NULL DEFAULT 4,
+    stress_level INTEGER NOT NULL DEFAULT 3,
+    notes TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS health_vitals (
+    id TEXT PRIMARY KEY,
+    recorded_at TEXT NOT NULL,
+    weight_kg REAL,
+    systolic_bp INTEGER,
+    diastolic_bp INTEGER,
+    heart_rate_bpm INTEGER,
+    blood_glucose_mg_dl REAL,
+    spo2_pct REAL,
+    body_temp_c REAL,
+    notes TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS health_meals (
+    id TEXT PRIMARY KEY,
+    iso_date TEXT NOT NULL,
+    meal_type TEXT NOT NULL DEFAULT 'lunch',
+    title TEXT NOT NULL,
+    calories INTEGER NOT NULL DEFAULT 0,
+    protein_g REAL NOT NULL DEFAULT 0,
+    carbs_g REAL NOT NULL DEFAULT 0,
+    fat_g REAL NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS health_workouts (
+    id TEXT PRIMARY KEY,
+    iso_date TEXT NOT NULL,
+    activity_type TEXT NOT NULL,
+    title TEXT NOT NULL,
+    duration_minutes INTEGER NOT NULL DEFAULT 30,
+    calories_burned INTEGER NOT NULL DEFAULT 200,
+    intensity TEXT NOT NULL DEFAULT 'moderate',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS health_medications (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    dosage TEXT NOT NULL DEFAULT '',
+    schedule_label TEXT NOT NULL DEFAULT 'صبح همراه صبحانه',
+    stock_remaining INTEGER NOT NULL DEFAULT 30,
+    last_taken_date TEXT,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS health_lab_results (
+    id TEXT PRIMARY KEY,
+    test_date TEXT NOT NULL,
+    biomarker TEXT NOT NULL,
+    value REAL NOT NULL,
+    unit TEXT NOT NULL,
+    ref_min REAL NOT NULL,
+    ref_max REAL NOT NULL,
+    status TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS health_medical_history (
+    id TEXT PRIMARY KEY,
+    record_type TEXT NOT NULL DEFAULT 'condition',
+    title TEXT NOT NULL,
+    severity_or_status TEXT NOT NULL DEFAULT 'active',
+    onset_date TEXT NOT NULL DEFAULT '',
+    certainty_level TEXT NOT NULL DEFAULT 'self_reported',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS health_strength_sets (
+    id TEXT PRIMARY KEY,
+    iso_date TEXT NOT NULL,
+    exercise_name TEXT NOT NULL,
+    muscle_group TEXT NOT NULL DEFAULT 'full_body',
+    sets_count INTEGER NOT NULL DEFAULT 3,
+    reps INTEGER NOT NULL DEFAULT 10,
+    weight_kg REAL NOT NULL DEFAULT 20.0,
+    rpe REAL NOT NULL DEFAULT 7.5,
+    rest_seconds INTEGER NOT NULL DEFAULT 90,
+    estimated_1rm REAL NOT NULL DEFAULT 0.0,
+    volume_kg REAL NOT NULL DEFAULT 0.0,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS health_mental_logs (
+    id TEXT PRIMARY KEY,
+    iso_date TEXT NOT NULL,
+    mood_score INTEGER NOT NULL DEFAULT 7,
+    anxiety_level INTEGER NOT NULL DEFAULT 3,
+    burnout_score INTEGER NOT NULL DEFAULT 3,
+    focus_quality INTEGER NOT NULL DEFAULT 7,
+    mental_energy INTEGER NOT NULL DEFAULT 7,
+    hrv_ms REAL,
+    sleep_bedtime TEXT NOT NULL DEFAULT '23:30',
+    sleep_waketime TEXT NOT NULL DEFAULT '07:00',
+    breathwork_minutes INTEGER NOT NULL DEFAULT 0,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS health_posture_scans (
+    id TEXT PRIMARY KEY,
+    recorded_at TEXT NOT NULL,
+    scan_type TEXT NOT NULL DEFAULT 'posture_static',
+    head_forward_deg REAL NOT NULL DEFAULT 8.0,
+    shoulder_symmetry_score INTEGER NOT NULL DEFAULT 88,
+    hip_alignment_score INTEGER NOT NULL DEFAULT 90,
+    overall_form_score INTEGER NOT NULL DEFAULT 86,
+    findings_json TEXT NOT NULL DEFAULT '[]',
+    notes TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS health_wearable_streams (
+    id TEXT PRIMARY KEY,
+    measured_at TEXT NOT NULL,
+    source_device TEXT NOT NULL,
+    protocol TEXT NOT NULL DEFAULT 'apple_healthkit',
+    metric_type TEXT NOT NULL,
+    value REAL NOT NULL,
+    unit TEXT NOT NULL DEFAULT '',
+    metadata_json TEXT NOT NULL DEFAULT '{}'
+);
+
+-- ---------------- Personal Finance & Wealth OS Tables ----------------
+
+CREATE TABLE IF NOT EXISTS finance_accounts (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    account_type TEXT NOT NULL DEFAULT 'card',
+    currency TEXT NOT NULL DEFAULT 'IRT',
+    balance REAL NOT NULL DEFAULT 0,
+    institution TEXT NOT NULL DEFAULT '',
+    is_asset INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS finance_transactions (
+    id TEXT PRIMARY KEY,
+    tx_date TEXT NOT NULL,
+    tx_type TEXT NOT NULL,
+    category TEXT NOT NULL,
+    amount REAL NOT NULL,
+    currency TEXT NOT NULL DEFAULT 'IRT',
+    account_id TEXT,
+    title TEXT NOT NULL,
+    merchant_or_party TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'manual',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS finance_budgets (
+    category TEXT PRIMARY KEY,
+    monthly_limit_irt REAL NOT NULL,
+    alert_pct INTEGER NOT NULL DEFAULT 80,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS finance_bills_debts (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL DEFAULT 'bill',
+    title TEXT NOT NULL,
+    counterparty TEXT NOT NULL DEFAULT '',
+    amount_irt REAL NOT NULL,
+    due_date TEXT NOT NULL,
+    recurrence TEXT NOT NULL DEFAULT 'monthly',
+    status TEXT NOT NULL DEFAULT 'pending',
+    linked_task_id TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS finance_investments (
+    id TEXT PRIMARY KEY,
+    symbol TEXT NOT NULL,
+    name TEXT NOT NULL,
+    asset_class TEXT NOT NULL DEFAULT 'gold',
+    quantity REAL NOT NULL,
+    avg_buy_price_irt REAL NOT NULL,
+    current_price_irt REAL NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS finance_goals (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    target_amount_irt REAL NOT NULL,
+    current_amount_irt REAL NOT NULL DEFAULT 0,
+    target_date TEXT,
+    priority TEXT NOT NULL DEFAULT 'high',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS finance_liabilities (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    lender TEXT NOT NULL DEFAULT '',
+    principal_balance_irt REAL NOT NULL,
+    annual_interest_rate_pct REAL NOT NULL DEFAULT 23.0,
+    minimum_payment_irt REAL NOT NULL DEFAULT 0,
+    remaining_months INTEGER NOT NULL DEFAULT 24,
+    due_day INTEGER NOT NULL DEFAULT 5,
+    source TEXT NOT NULL DEFAULT 'user_entered',
+    data_confidence TEXT NOT NULL DEFAULT 'verified_ledger',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS finance_insurance_policies (
+    id TEXT PRIMARY KEY,
+    policy_type TEXT NOT NULL DEFAULT 'health',
+    provider TEXT NOT NULL DEFAULT '',
+    coverage_amount_irt REAL NOT NULL DEFAULT 0,
+    annual_premium_irt REAL NOT NULL DEFAULT 0,
+    renewal_date TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS finance_tax_records (
+    id TEXT PRIMARY KEY,
+    tax_year TEXT NOT NULL DEFAULT '1405',
+    jurisdiction TEXT NOT NULL DEFAULT 'IR',
+    income_category TEXT NOT NULL DEFAULT 'freelance_tech',
+    gross_amount_irt REAL NOT NULL DEFAULT 0,
+    deductible_amount_irt REAL NOT NULL DEFAULT 0,
+    exempt_amount_irt REAL NOT NULL DEFAULT 0,
+    estimated_tax_irt REAL NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'draft_estimate',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS finance_action_approvals (
+    id TEXT PRIMARY KEY,
+    action_type TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'pending_approval',
+    created_at TEXT NOT NULL,
+    decided_at TEXT
+);
 """
 
 
