@@ -369,6 +369,72 @@ CREATE TABLE IF NOT EXISTS health_lab_results (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS health_medical_history (
+    id TEXT PRIMARY KEY,
+    record_type TEXT NOT NULL DEFAULT 'condition',
+    title TEXT NOT NULL,
+    severity_or_status TEXT NOT NULL DEFAULT 'active',
+    onset_date TEXT NOT NULL DEFAULT '',
+    certainty_level TEXT NOT NULL DEFAULT 'self_reported',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS health_strength_sets (
+    id TEXT PRIMARY KEY,
+    iso_date TEXT NOT NULL,
+    exercise_name TEXT NOT NULL,
+    muscle_group TEXT NOT NULL DEFAULT 'full_body',
+    sets_count INTEGER NOT NULL DEFAULT 3,
+    reps INTEGER NOT NULL DEFAULT 10,
+    weight_kg REAL NOT NULL DEFAULT 20.0,
+    rpe REAL NOT NULL DEFAULT 7.5,
+    rest_seconds INTEGER NOT NULL DEFAULT 90,
+    estimated_1rm REAL NOT NULL DEFAULT 0.0,
+    volume_kg REAL NOT NULL DEFAULT 0.0,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS health_mental_logs (
+    id TEXT PRIMARY KEY,
+    iso_date TEXT NOT NULL,
+    mood_score INTEGER NOT NULL DEFAULT 7,
+    anxiety_level INTEGER NOT NULL DEFAULT 3,
+    burnout_score INTEGER NOT NULL DEFAULT 3,
+    focus_quality INTEGER NOT NULL DEFAULT 7,
+    mental_energy INTEGER NOT NULL DEFAULT 7,
+    hrv_ms REAL,
+    sleep_bedtime TEXT NOT NULL DEFAULT '23:30',
+    sleep_waketime TEXT NOT NULL DEFAULT '07:00',
+    breathwork_minutes INTEGER NOT NULL DEFAULT 0,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS health_posture_scans (
+    id TEXT PRIMARY KEY,
+    recorded_at TEXT NOT NULL,
+    scan_type TEXT NOT NULL DEFAULT 'posture_static',
+    head_forward_deg REAL NOT NULL DEFAULT 8.0,
+    shoulder_symmetry_score INTEGER NOT NULL DEFAULT 88,
+    hip_alignment_score INTEGER NOT NULL DEFAULT 90,
+    overall_form_score INTEGER NOT NULL DEFAULT 86,
+    findings_json TEXT NOT NULL DEFAULT '[]',
+    notes TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS health_wearable_streams (
+    id TEXT PRIMARY KEY,
+    measured_at TEXT NOT NULL,
+    source_device TEXT NOT NULL,
+    protocol TEXT NOT NULL DEFAULT 'apple_healthkit',
+    metric_type TEXT NOT NULL,
+    value REAL NOT NULL,
+    unit TEXT NOT NULL DEFAULT '',
+    metadata_json TEXT NOT NULL DEFAULT '{}'
+);
+
 -- ---------------- Personal Finance & Wealth OS Tables ----------------
 
 CREATE TABLE IF NOT EXISTS finance_accounts (

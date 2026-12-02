@@ -466,4 +466,104 @@ def test_health_os_and_personal_finance_wealth_os():
         assert "life_pulse" in sys_st and sys_st["life_pulse"]["readiness_score"] >= 20
 
 
+def test_12_pillar_personal_human_health_intelligence_system():
+    with tempfile.TemporaryDirectory() as tmp:
+        app = _make_test_app(tmp)
+        client = TestClient(app)
+
+        # 1. Longitudinal Medical Record with Epistemic Certainty
+        hx = client.post(
+            "/api/health-os/history",
+            json={
+                "record_type": "condition",
+                "title": "کم‌کاری تیروئید تحت کنترل",
+                "certainty_level": "confirmed_diagnosis",
+                "notes": "تحت درمان با لووتیروکسین صبحگاهی",
+            },
+        ).json()
+        assert hx["certainty_level"] == "confirmed_diagnosis"
+
+        # 2. Food-Drug Interaction Checker (Levothyroxine + Coffee/Oatmeal)
+        client.post(
+            "/api/health-os/medications",
+            json={"name": "لووتیروکسین 50mcg", "dosage": "۱ قرص", "schedule_label": "صبح ناشتا", "stock_remaining": 25},
+        )
+        client.post("/api/health-os/meals", json={"meal_type": "breakfast", "title": "اوتمیل و قهوه اسپرسو"})
+
+        # 3. AI Personal Trainer: Strength 1RM, Tonnage & Adaptive Autoregulation under Sleep Deprivation
+        s_logged = client.post(
+            "/api/health-os/trainer/sets",
+            json={"exercise_name": "پرس سینه هالتر", "muscle_group": "سینه", "sets_count": 4, "reps": 6, "weight_kg": 90.0, "rpe": 8.5},
+        ).json()
+        assert s_logged["estimated_1rm"] == 108.0
+        assert s_logged["volume_kg"] == 2160.0
+
+        client.post("/api/health-os/daily", json={"sleep_hours": 5.0, "stress_level": 8})
+        adaptive = client.post("/api/health-os/trainer/adaptive-plan", json={"goal": "hypertrophy"}).json()
+        assert adaptive["adaptive_plan"]["volume_multiplier"] <= 0.75
+        assert "sleep_hours=5.0" in adaptive["adaptive_plan"]["xai_trace"]["inputs_used"]
+
+        # 4. Smart OCR/Text Lab Extractor with mmol/L -> mg/dL Unit Conversion & Clinical Ratios
+        parsed_labs = client.post(
+            "/api/health-os/labs/smart-parse",
+            json={"raw_text": "FBS: 5.5 mmol/L | Triglycerides: 195 mg/dL | HDL: 42 mg/dL | Ferritin: 18 ng/mL"},
+        ).json()
+        assert parsed_labs["extracted_count"] >= 4
+        fbs_item = next(x for x in parsed_labs["extracted_items"] if "FBS" in x["biomarker"])
+        assert 95.0 <= fbs_item["value"] <= 102.0  # 5.5 mmol/L * 18.018 = ~99.1 mg/dL
+        assert any("TG/HDL" in r["name"] for r in parsed_labs["lab_intelligence"]["derived_clinical_ratios"])
+        assert len(parsed_labs["lab_intelligence"]["questions_for_doctor"]) >= 1
+
+        # 5. Sleep Regularity, HRV, Mental/Cognitive & Posture Vision Scan
+        mnt = client.post(
+            "/api/health-os/mental",
+            json={"mood_score": 8, "anxiety_level": 2, "burnout_score": 2, "focus_quality": 9, "mental_energy": 8, "hrv_ms": 64.0, "breathwork_minutes": 10},
+        ).json()
+        assert mnt["hrv_ms"] == 64.0
+
+        pos = client.post(
+            "/api/health-os/posture-scan",
+            json={"scan_type": "squat_form", "head_forward_deg": 14.0, "shoulder_symmetry_score": 82, "hip_alignment_score": 88},
+        ).json()
+        assert pos["overall_form_score"] > 50 and len(pos["findings"]) >= 2
+
+        # 6. Wearables Ingestion & Standard HL7 FHIR R4 Bundle Export
+        wrb = client.post(
+            "/api/health-os/wearables/ingest",
+            json={
+                "source_device": "Dexcom G7 CGM",
+                "protocol": "cgm",
+                "metrics": [{"metric_type": "cgm_glucose", "value": 94.0, "unit": "mg/dL"}],
+            },
+        ).json()
+        assert wrb["ingested_count"] == 1
+
+        fhir = client.get("/api/health-os/fhir-bundle.json").json()
+        assert fhir["resourceType"] == "Bundle" and fhir["total"] >= 5
+
+        # 7. Scientific 5-Point Evidence Search & Digital Human Twin Simulator
+        ev = client.get("/api/health-os/evidence?q=کراتین").json()
+        assert len(ev["items"]) >= 1 and "سطح A" in ev["items"][0]["evidence_strength"]
+
+        twin = client.post(
+            "/api/health-os/digital-twin/simulate",
+            json={"weeks": 12, "daily_calorie_delta_kcal": -350, "protein_g_per_kg": 2.0, "strength_sessions_per_week": 4, "cardio_minutes_per_week": 150, "sleep_hours_per_night": 7.8},
+        ).json()
+        assert twin["net_changes"]["fat_mass_delta_kg"] < 0
+        assert twin["net_changes"]["vo2max_delta"] > 0
+
+        # 8. Multi-Agent Council + Emergency Red-Flag Triage + /health-council Slash Command
+        council = client.post("/api/health-os/council", json={"question": "درد قفسه سینه هنگام دویدن"}).json()
+        assert len(council["agents"]) == 8
+        assert council["safety_gate"]["status"] == "emergency_alert"
+
+        slash_hc = client.post("/api/chat/send", json={"message": "/health-council بررسی ریکاوری امروز"}).json()
+        assert "شورای چندعاملی هوش سلامت" in slash_hc["assistant_message"]["content"]
+
+        # Verify full dashboard includes food-drug trigger on Levothyroxine + Coffee/Oatmeal
+        hd = client.get("/api/health-os/dashboard").json()
+        interactions = hd["intelligence"]["ai_nutritionist"]["food_drug_interactions"]
+        assert any("لووتیروکسین" in ix["medication"] and len(ix["triggered_in_today_meals"]) >= 1 for ix in interactions)
+
+
 

@@ -63,6 +63,11 @@ SLASH_COMMANDS_CATALOG = [
         "desc": "خلاصهٔ امتیاز آمادگی روزانه، علائم حیاتی، هیدراتاسیون، داروها و آزمایش‌ها",
     },
     {
+        "cmd": "/health-council",
+        "title_fa": "شورای ۸ عامل تخصصی سلامت و دوقلوی دیجیتال",
+        "desc": "تحلیل چندتخصصی پزشکی پیشگیری، مربی ورزشی، تغذیه، خواب، روان، شواهد علمی و Digital Twin",
+    },
+    {
         "cmd": "/finance",
         "title_fa": "گزارش مدیر مالی شخصی (CFO) و خالص ثروت",
         "desc": "وضعیت دارایی‌ها، نرخ پس‌انداز، سقف بودجه‌ها، اقساط نزدیک و ثبت سریع تراکنش",
@@ -418,6 +423,23 @@ class ClaudeCodexHermesHarness:
                     f"- خواب دیشب: **{hd['daily_log']['sleep_hours']} ساعت** | آب امروز: **{hd['daily_log']['water_ml']} / {hd['profile']['water_goal_ml']} ml**\n"
                     f"- دریافت کالری امروز: **{hd['nutrition_today']['calories_in']} kcal** (پروتئین: **{hd['nutrition_today']['protein_g']}g**)\n\n"
                     f"**توصیه‌های مربی سلامت:**\n{alerts_md}"
+                ),
+            }
+
+        if cmd == "/health-council" and self.health is not None:
+            council = self.health.intelligence.run_multi_agent_council(arg)
+            agents_md = "\n".join(
+                f"- **{a['name']}** (`{a['epistemic_badge']}` · اطمینان `{a['confidence_pct']}%`):\n  {a['summary']}\n  ← *اقدام کلیدی:* {a['key_action']}"
+                for a in council["agents"]
+            )
+            return {
+                "handled": True,
+                "command": "/health-council",
+                "reply": (
+                    f"### 🧬 شورای چندعاملی هوش سلامت (`Health AI Orchestrator`)\n"
+                    f"**حکم تلفیقی سرپرست سلامت:** {council['orchestrator_verdict']}\n\n"
+                    f"{agents_md}\n\n"
+                    f"> *شفافیت بالینی: این تحلیل ترکیبی از مشاهدات ثبت‌شده، مدل‌های فیزیولوژیک و شواهد علمی است و جایگزین ویزیت پزشک نیست.*"
                 ),
             }
 

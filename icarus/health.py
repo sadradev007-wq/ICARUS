@@ -9,6 +9,7 @@ from typing import Any, Optional
 
 from .config import IcarusSettings, utc_now_iso
 from .db import IcarusDB
+from .health_intelligence import EXTENDED_LAB_CATALOG, PersonalHumanHealthIntelligenceEngine
 from .jalali import describe_date
 from .policy import CapabilityPolicyEngine, PolicyTier
 from .tasks import UnifiedTaskAndDagEngine
@@ -42,6 +43,10 @@ LAB_REFERENCE_RANGES: dict[str, dict[str, Any]] = {
     "Triglycerides": {"unit": "mg/dL", "min": 40.0, "max": 150.0, "fa": "تری‌گلیسیرید"},
     "TSH (تیروئید)": {"unit": "mIU/L", "min": 0.45, "max": 4.2, "fa": "هورمون تیروئید (TSH)"},
     "Hemoglobin": {"unit": "g/dL", "min": 13.0, "max": 17.2, "fa": "هموگلوبین خون"},
+    **{
+        k: {"unit": v["unit"], "min": v["min"], "max": v["max"], "fa": v["fa"], "panel": v["panel"]}
+        for k, v in EXTENDED_LAB_CATALOG.items()
+    },
 }
 
 WORKOUT_METS: dict[str, float] = {
@@ -73,6 +78,7 @@ class HealthAndBioPerformanceEngine:
         self.policy = policy
         self.tasks = tasks
         self._ensure_profile()
+        self.intelligence = PersonalHumanHealthIntelligenceEngine(db, settings, policy, tasks, self)
 
     def _ensure_profile(self) -> dict[str, Any]:
         default_prof = {
@@ -96,6 +102,7 @@ class HealthAndBioPerformanceEngine:
 
     def seed_demo_if_empty(self) -> None:
         if self.db.query_one("SELECT id FROM health_vitals LIMIT 1"):
+            self.intelligence.seed_extended_demo_if_empty()
             return
         today = datetime.now(timezone.utc).date()
         # Seed 7 days of bio-trends for rich sparklines
@@ -144,6 +151,9 @@ class HealthAndBioPerformanceEngine:
         self.add_lab_result("Vitamin D (25-OH)", 24.5, test_date=today_iso, notes="نیازمند تکمیل دوره مکمل و تکرار آزمایش")
         self.add_lab_result("FBS (قند ناشتا)", 88.0, test_date=today_iso, notes="کاملاً مطلوب")
         self.add_lab_result("LDL Cholesterol", 92.0, test_date=today_iso, notes="در محدوده هدف")
+        self.add_lab_result("HDL Cholesterol", 54.0, test_date=today_iso, notes="مطلوب")
+        self.add_lab_result("Triglycerides", 104.0, test_date=today_iso, notes="مطلوب")
+        self.intelligence.seed_extended_demo_if_empty()
 
     def update_profile(self, patch: dict[str, Any]) -> dict[str, Any]:
         prof = self._ensure_profile()
@@ -440,7 +450,7 @@ class HealthAndBioPerformanceEngine:
             tags=["سلامت", "پیگیری پزشکی"],
         )
 
-    def get_dashboard(self) -> dict[str, Any]:
+    def get_base_snapshot(self) -> dict[str, Any]:
         prof = self._ensure_profile()
         today = datetime.now(timezone.utc).date()
         today_iso = today.isoformat()
@@ -562,6 +572,11 @@ class HealthAndBioPerformanceEngine:
             "fasting": self.get_fasting_state(),
             "coach_alerts": alerts,
         }
+
+    def get_dashboard(self) -> dict[str, Any]:
+        base = self.get_base_snapshot()
+        base["intelligence"] = self.intelligence.get_full_intelligence_payload()
+        return base
 
     # ---------------- Bio-Habits Streak & Intermittent Fasting ----------------
 

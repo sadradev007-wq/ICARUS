@@ -386,6 +386,76 @@ class HealthFollowupReq(BaseModel):
     rationale: str
 
 
+class HealthMedicalHistoryReq(BaseModel):
+    record_type: str = "condition"
+    title: str
+    severity_or_status: str = "active"
+    onset_date: str = ""
+    certainty_level: str = "self_reported"
+    notes: str = ""
+
+
+class HealthStrengthSetReq(BaseModel):
+    exercise_name: str
+    muscle_group: str = "full_body"
+    sets_count: int = 3
+    reps: int = 10
+    weight_kg: float = 20.0
+    rpe: float = 7.5
+    rest_seconds: int = 90
+    notes: str = ""
+
+
+class HealthAdaptivePlanReq(BaseModel):
+    goal: str = "hypertrophy"
+
+
+class HealthLabSmartParseReq(BaseModel):
+    raw_text: str
+    test_date: Optional[str] = None
+
+
+class HealthMentalLogReq(BaseModel):
+    mood_score: int = 7
+    anxiety_level: int = 3
+    burnout_score: int = 3
+    focus_quality: int = 7
+    mental_energy: int = 7
+    hrv_ms: Optional[float] = None
+    sleep_bedtime: str = "23:30"
+    sleep_waketime: str = "07:00"
+    breathwork_minutes: int = 0
+    notes: str = ""
+
+
+class HealthPostureScanReq(BaseModel):
+    scan_type: str = "posture_static"
+    head_forward_deg: float = 8.0
+    shoulder_symmetry_score: int = 88
+    hip_alignment_score: int = 90
+    notes: str = ""
+
+
+class HealthWearableIngestReq(BaseModel):
+    source_device: str = "Apple Watch / HealthKit"
+    protocol: str = "apple_healthkit"
+    metrics: list[dict[str, Any]]
+
+
+class HealthDigitalTwinReq(BaseModel):
+    weeks: int = 12
+    daily_calorie_delta_kcal: int = -300
+    protein_g_per_kg: float = 1.8
+    strength_sessions_per_week: int = 4
+    cardio_minutes_per_week: int = 120
+    sleep_hours_per_night: float = 7.5
+    daily_breathwork_minutes: int = 10
+
+
+class HealthCouncilReq(BaseModel):
+    question: str = ""
+
+
 class FinanceAccountReq(BaseModel):
     name: str
     account_type: str = "card"
@@ -1281,6 +1351,103 @@ def create_app(settings: Optional[IcarusSettings] = None, *, seed_demo: bool = T
             media_type="text/csv; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="icarus-health-records.csv"'},
         )
+
+    @app.post("/api/health-os/history")
+    async def add_health_medical_history(req: HealthMedicalHistoryReq) -> dict[str, Any]:
+        return kernel.health.intelligence.add_medical_history(
+            record_type=req.record_type,
+            title=req.title,
+            severity_or_status=req.severity_or_status,
+            onset_date=req.onset_date,
+            certainty_level=req.certainty_level,
+            notes=req.notes,
+        )
+
+    @app.post("/api/health-os/trainer/sets")
+    async def add_health_strength_set(req: HealthStrengthSetReq) -> dict[str, Any]:
+        return kernel.health.intelligence.log_strength_set(
+            exercise_name=req.exercise_name,
+            muscle_group=req.muscle_group,
+            sets_count=req.sets_count,
+            reps=req.reps,
+            weight_kg=req.weight_kg,
+            rpe=req.rpe,
+            rest_seconds=req.rest_seconds,
+            notes=req.notes,
+        )
+
+    @app.post("/api/health-os/trainer/adaptive-plan")
+    async def build_health_adaptive_plan(req: HealthAdaptivePlanReq) -> dict[str, Any]:
+        snap = kernel.health.get_base_snapshot()
+        return kernel.health.intelligence.get_trainer_analytics(goal=req.goal, readiness_score=snap["readiness_score"])
+
+    @app.post("/api/health-os/labs/smart-parse")
+    async def smart_parse_health_labs(req: HealthLabSmartParseReq) -> dict[str, Any]:
+        return kernel.health.intelligence.parse_lab_report_text(req.raw_text, test_date=req.test_date)
+
+    @app.post("/api/health-os/mental")
+    async def add_health_mental_log(req: HealthMentalLogReq) -> dict[str, Any]:
+        return kernel.health.intelligence.log_mental_recovery(
+            mood_score=req.mood_score,
+            anxiety_level=req.anxiety_level,
+            burnout_score=req.burnout_score,
+            focus_quality=req.focus_quality,
+            mental_energy=req.mental_energy,
+            hrv_ms=req.hrv_ms,
+            sleep_bedtime=req.sleep_bedtime,
+            sleep_waketime=req.sleep_waketime,
+            breathwork_minutes=req.breathwork_minutes,
+            notes=req.notes,
+        )
+
+    @app.post("/api/health-os/posture-scan")
+    async def add_health_posture_scan(req: HealthPostureScanReq) -> dict[str, Any]:
+        return kernel.health.intelligence.log_posture_scan(
+            scan_type=req.scan_type,
+            head_forward_deg=req.head_forward_deg,
+            shoulder_symmetry_score=req.shoulder_symmetry_score,
+            hip_alignment_score=req.hip_alignment_score,
+            notes=req.notes,
+        )
+
+    @app.post("/api/health-os/wearables/ingest")
+    async def ingest_health_wearable_stream(req: HealthWearableIngestReq) -> dict[str, Any]:
+        return kernel.health.intelligence.ingest_wearable_stream(
+            source_device=req.source_device,
+            protocol=req.protocol,
+            metrics=req.metrics,
+        )
+
+    @app.get("/api/health-os/fhir-bundle.json")
+    async def export_health_fhir_bundle() -> dict[str, Any]:
+        return kernel.health.intelligence.export_fhir_r4_bundle()
+
+    @app.get("/api/health-os/evidence")
+    async def search_health_scientific_evidence(q: str = "") -> dict[str, Any]:
+        return {"items": kernel.health.intelligence.query_scientific_evidence(q)}
+
+    @app.post("/api/health-os/digital-twin/simulate")
+    async def simulate_health_digital_twin(req: HealthDigitalTwinReq) -> dict[str, Any]:
+        return kernel.health.intelligence.simulate_digital_twin(
+            weeks=req.weeks,
+            daily_calorie_delta_kcal=req.daily_calorie_delta_kcal,
+            protein_g_per_kg=req.protein_g_per_kg,
+            strength_sessions_per_week=req.strength_sessions_per_week,
+            cardio_minutes_per_week=req.cardio_minutes_per_week,
+            sleep_hours_per_night=req.sleep_hours_per_night,
+            daily_breathwork_minutes=req.daily_breathwork_minutes,
+        )
+
+    @app.post("/api/health-os/council")
+    async def run_health_multi_agent_council(req: HealthCouncilReq) -> dict[str, Any]:
+        return kernel.health.intelligence.run_multi_agent_council(req.question)
+
+    @app.post("/api/health-os/privacy")
+    async def update_health_privacy_mode(patch: dict[str, Any]) -> dict[str, Any]:
+        cur = kernel.db.get_setting("health_privacy_mode", {"strict_local_only": True, "anonymize_exports": True, "allow_cloud_research": False})
+        merged = {**cur, **patch}
+        kernel.db.set_setting("health_privacy_mode", merged)
+        return merged
 
     # ---------------- Personal Finance & Wealth OS Endpoints ----------------
 
