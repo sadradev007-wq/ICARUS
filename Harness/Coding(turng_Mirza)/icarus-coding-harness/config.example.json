@@ -8,7 +8,8 @@
   },
   "agent": {
     "max_steps": 12,
-    "max_context_chars": 24000
+    "max_context_chars": 24000,
+    "structured_logs": false
   },
   "policy": {
     "approval_required_for_writes": true,

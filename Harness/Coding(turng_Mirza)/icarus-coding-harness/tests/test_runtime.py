@@ -51,5 +51,57 @@ class RuntimeCorrelationTests(unittest.TestCase):
         self.assertEqual(metadata["run_id"], result.run_id)
 
 
+
+    def test_structured_journal_records_metadata_only_when_opted_in(self):
+        runtime = AgentRuntime.__new__(AgentRuntime)
+        runtime.workspace = SimpleNamespace(root=Path("."))
+        runtime.memory = SimpleNamespace(read=lambda: "")
+        runtime.model = SimpleNamespace(
+            complete=lambda messages, tools: json.dumps(
+                {"type": "final", "message": "Task finished"}
+            )
+        )
+        runtime.tools = SimpleNamespace(descriptions=lambda: [])
+        runtime.config = SimpleNamespace(
+            agent=SimpleNamespace(max_steps=1, structured_logs=True)
+        )
+        runtime.dataset = DatasetSpy()
+
+        with patch("icarus_harness.runtime.RunJournal") as journal_class:
+            with patch("icarus_harness.agent_gate.AGENTS_ENABLED", True):
+                result = runtime.run("private task prompt")
+
+        self.assertEqual(result.status, "completed")
+        journal = journal_class.return_value
+        events = [call.args[0] for call in journal.record.call_args_list]
+        self.assertEqual(
+            events,
+            ["run_started", "model_request_started", "model_response_received", "run_completed"],
+        )
+        recorded = repr(journal.record.call_args_list)
+        self.assertNotIn("private task prompt", recorded)
+        self.assertNotIn("Task finished", recorded)
+
+    def test_structured_journal_failure_does_not_fail_coding_run(self):
+        runtime = AgentRuntime.__new__(AgentRuntime)
+        runtime.workspace = SimpleNamespace(root=Path("."))
+        runtime.memory = SimpleNamespace(read=lambda: "")
+        runtime.model = SimpleNamespace(
+            complete=lambda messages, tools: json.dumps(
+                {"type": "final", "message": "Task finished"}
+            )
+        )
+        runtime.tools = SimpleNamespace(descriptions=lambda: [])
+        runtime.config = SimpleNamespace(
+            agent=SimpleNamespace(max_steps=1, structured_logs=True)
+        )
+        runtime.dataset = DatasetSpy()
+
+        with patch("icarus_harness.runtime.RunJournal", side_effect=OSError("unavailable")):
+            with patch("icarus_harness.agent_gate.AGENTS_ENABLED", True):
+                result = runtime.run("task")
+
+        self.assertEqual(result.status, "completed")
+
 if __name__ == "__main__":
     unittest.main()
