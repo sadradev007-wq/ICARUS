@@ -32,7 +32,7 @@ arbitrary metadata.
 
 - POSIX directory-descriptor access with `O_NOFOLLOW`; symlinked metadata,
   run directories, and log files are rejected.
-- `.icarus/runs` is created with mode `0700`; log files use `0600`.
+- `.icarus_data/harness-runs` is created with mode `0700`; log files use `0600`.
 - Existing directories/files with unsafe permissions, non-regular files, or
   multiple hard links are rejected.
 - Each record is appended under an exclusive file lock and synced.
@@ -47,7 +47,7 @@ to replay or resume model/tool execution. The runtime kill switch remains
 independent and is not changed by enabling logging.
 
 The journal is opt-in because even event metadata can reveal that a tool or
-project workflow was used. Treat the workspace's `.icarus` directory as
+project workflow was used. Treat the workspace's `.icarus_data` directory as
 private local state.
 
 In the ICARUS repository, the root `.gitignore` excludes `.icarus_data/`,
