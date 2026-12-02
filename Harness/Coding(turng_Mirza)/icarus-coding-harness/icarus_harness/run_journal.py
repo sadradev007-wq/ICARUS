@@ -18,7 +18,7 @@ _EVENTS = {
     "invalid_model_response", "invalid_action", "tool_started", "tool_completed",
     "review_required", "run_completed", "run_step_limit", "run_error",
 }
-_OUTCOMES = {"started", "received", "ok", "error", "invalid", "blocked", "paused"}
+_OUTCOMES = {"started", "received", "returned", "ok", "error", "invalid", "blocked", "paused"}
 _TOOL_NAME = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 _RUN_ID = re.compile(r"^[a-f0-9]{32}$")
 _MAX_LOG_BYTES = 256 * 1024

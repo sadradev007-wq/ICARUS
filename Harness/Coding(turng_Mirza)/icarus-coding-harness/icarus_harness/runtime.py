@@ -140,7 +140,7 @@ class AgentRuntime:
                 record_event("tool_completed", step, tool=name, outcome="error")
                 record_event("run_error", step, outcome="error")
                 raise
-            record_event("tool_completed", step, tool=name, outcome="ok")
+            record_event("tool_completed", step, tool=name, outcome="returned")
             transcript.append({"role":"tool","content":f"{name}: {output}"})
             if name in _MUTATING_TOOLS:
                 review_required = True

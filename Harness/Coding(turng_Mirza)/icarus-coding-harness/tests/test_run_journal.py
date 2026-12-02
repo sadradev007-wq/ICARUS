@@ -17,7 +17,7 @@ class RunJournalTests(unittest.TestCase):
             journal = RunJournal(root, "a" * 32)
             journal.record("run_started")
             journal.record("tool_started", 2, tool="write_file", outcome="started")
-            journal.record("tool_completed", 2, tool="write_file", outcome="ok")
+            journal.record("tool_completed", 2, tool="write_file", outcome="returned")
 
             path = root / ".icarus" / "runs" / (("a" * 32) + ".jsonl")
             records = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
