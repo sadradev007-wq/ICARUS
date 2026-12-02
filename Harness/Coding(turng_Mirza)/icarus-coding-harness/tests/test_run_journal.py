@@ -49,6 +49,27 @@ class RunJournalTests(unittest.TestCase):
                 with self.subTest(args=args, kwargs=kwargs), self.assertRaises(ValueError):
                     journal.record(*args, **kwargs)
 
+    def test_rejects_symlinked_workspace_ancestor_after_initialization(self):
+        if os.name != "posix":
+            self.skipTest("no-follow descriptor checks are POSIX-only")
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            parent = base / "parent"
+            workspace = parent / "workspace"
+            workspace.mkdir(parents=True)
+            journal = RunJournal(workspace, "2" * 32)
+            held = base / "parent-held"
+            parent.rename(held)
+            outside = base / "outside"
+            (outside / "workspace").mkdir(parents=True)
+            try:
+                parent.symlink_to(outside, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("directory symlinks are unavailable")
+            with self.assertRaises(RunJournalError):
+                journal.record("run_started")
+            self.assertFalse((outside / "workspace" / ".icarus").exists())
+
     def test_rejects_symlinked_run_file(self):
         if os.name != "posix":
             self.skipTest("no-follow descriptor checks are POSIX-only")

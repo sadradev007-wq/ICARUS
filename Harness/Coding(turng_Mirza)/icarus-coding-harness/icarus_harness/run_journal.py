@@ -39,6 +39,26 @@ class RunJournal:
         self.run_id = run_id
         self.sequence = 0
 
+    def _open_workspace_root(self, directory_flags: int) -> int:
+        try:
+            descriptor = os.open(os.path.sep, directory_flags)
+        except OSError:
+            raise RunJournalError("workspace root could not be opened safely") from None
+        try:
+            for component in self.workspace_root.parts[1:]:
+                try:
+                    child = os.open(component, directory_flags, dir_fd=descriptor)
+                except OSError:
+                    raise RunJournalError("workspace path contains an unsafe or unavailable component") from None
+                os.close(descriptor)
+                descriptor = child
+            result = descriptor
+            descriptor = -1
+            return result
+        finally:
+            if descriptor >= 0:
+                os.close(descriptor)
+
     def _open_runs_directory(self) -> int:
         if (
             os.name != "posix" or fcntl is None
@@ -48,11 +68,7 @@ class RunJournal:
             raise RunJournalError("secure run journals require POSIX directory-descriptor support")
 
         directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-        try:
-            root_fd = os.open(self.workspace_root, directory_flags)
-        except OSError:
-            raise RunJournalError("workspace root could not be opened safely") from None
-
+        root_fd = self._open_workspace_root(directory_flags)
         meta_fd = None
         runs_fd = None
         try:
@@ -174,6 +190,7 @@ class RunJournal:
                         raise OSError("run journal append made no progress")
                     view = view[written:]
                 os.fsync(file_fd)
+                os.fsync(directory_fd)
             except OSError:
                 try:
                     os.ftruncate(file_fd, start_size)
