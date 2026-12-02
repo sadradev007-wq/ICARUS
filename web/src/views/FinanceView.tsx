@@ -3,6 +3,7 @@ import { ArrowLeftRight, CheckCircle2, Plus, ShieldAlert } from 'lucide-react';
 import { apiJson } from '../api';
 
 interface Props {
+  embedded?: boolean;
   onRefreshShell: () => Promise<void>;
   onNotify: (msg: string) => void;
 }
@@ -11,7 +12,7 @@ type FinanceTab = 'ledger' | 'budgets_bills' | 'investments' | 'planning';
 
 const fmtToman = (val: number) => `${Math.round(val || 0).toLocaleString('fa-IR')} تومان`;
 
-export const FinanceView: React.FC<Props> = ({ onRefreshShell, onNotify }) => {
+export const FinanceView: React.FC<Props> = ({ embedded = false, onRefreshShell, onNotify }) => {
   const [data, setData] = useState<any | null>(null);
   const [tab, setTab] = useState<FinanceTab>('ledger');
 
@@ -96,7 +97,7 @@ export const FinanceView: React.FC<Props> = ({ onRefreshShell, onNotify }) => {
 
   if (!data) {
     return (
-      <div className="page-container">
+      <div className={embedded ? 'section-stack' : 'page-container'}>
         <div className="panel">در حال بارگذاری اطلاعات مالی...</div>
       </div>
     );
@@ -106,12 +107,23 @@ export const FinanceView: React.FC<Props> = ({ onRefreshShell, onNotify }) => {
   const intel = data.intelligence || {};
 
   return (
-    <div className="page-container">
-      <header className="page-header">
-        <div>
-          <h1 className="page-title">امور مالی و دارایی</h1>
-          <p className="page-subtitle">مدیریت حساب‌ها، هزینه و درآمد، بودجه ماهانه، سرمایه‌گذاری و آینده‌نگری</p>
+    <div className={embedded ? 'section-stack' : 'page-container'}>
+      <div className="page-header" style={{ alignItems: 'center' }}>
+        <div className="seg-tabs">
+          <button className={`seg-tab ${tab === 'ledger' ? 'active' : ''}`} onClick={() => setTab('ledger')}>
+            حساب‌ها و تراکنش‌ها
+          </button>
+          <button className={`seg-tab ${tab === 'budgets_bills' ? 'active' : ''}`} onClick={() => setTab('budgets_bills')}>
+            بودجه و سررسیدها
+          </button>
+          <button className={`seg-tab ${tab === 'investments' ? 'active' : ''}`} onClick={() => setTab('investments')}>
+            سرمایه‌گذاری و اهداف
+          </button>
+          <button className={`seg-tab ${tab === 'planning' ? 'active' : ''}`} onClick={() => setTab('planning')}>
+            وام، مالیات و آینده‌نگری
+          </button>
         </div>
+
         <div className="header-actions">
           <button className="btn btn-sm" onClick={() => setShowTransfer((v) => !v)}>
             <ArrowLeftRight size={14} /> انتقال بین حساب‌ها
@@ -120,7 +132,7 @@ export const FinanceView: React.FC<Props> = ({ onRefreshShell, onNotify }) => {
             <Plus size={14} /> حساب جدید
           </button>
         </div>
-      </header>
+      </div>
 
       {/* Collapsible Transfer Drawer */}
       {showTransfer && (
@@ -222,22 +234,6 @@ export const FinanceView: React.FC<Props> = ({ onRefreshShell, onNotify }) => {
           </div>
         </div>
       )}
-
-      {/* 4 Clean Sub-Tabs */}
-      <div className="seg-tabs">
-        <button className={`seg-tab ${tab === 'ledger' ? 'active' : ''}`} onClick={() => setTab('ledger')}>
-          حساب‌ها و تراکنش‌ها
-        </button>
-        <button className={`seg-tab ${tab === 'budgets_bills' ? 'active' : ''}`} onClick={() => setTab('budgets_bills')}>
-          بودجه و سررسیدها
-        </button>
-        <button className={`seg-tab ${tab === 'investments' ? 'active' : ''}`} onClick={() => setTab('investments')}>
-          سرمایه‌گذاری و اهداف
-        </button>
-        <button className={`seg-tab ${tab === 'planning' ? 'active' : ''}`} onClick={() => setTab('planning')}>
-          وام، مالیات و آینده‌نگری
-        </button>
-      </div>
 
       {/* TAB 1: Accounts & Transactions */}
       {tab === 'ledger' && (

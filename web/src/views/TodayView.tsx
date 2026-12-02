@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import { ArrowLeft, CheckCircle2, Clock, HeartPulse, Landmark, ListChecks, Plus } from 'lucide-react';
 import { apiJson } from '../api';
-import { SystemState, TaskItem, WorkspaceSection } from '../types';
+import { LifeDomain, SystemState, TaskItem, WorkspaceSection } from '../types';
 
 interface Props {
   sysState: SystemState | null;
   tasks: TaskItem[];
-  onNavigate: (sec: WorkspaceSection) => void;
+  onNavigate: (sec: WorkspaceSection, domain?: LifeDomain) => void;
   onRefresh: () => Promise<void>;
   onNotify: (msg: string) => void;
 }
@@ -74,7 +74,7 @@ export const TodayView: React.FC<Props> = ({ sysState, tasks, onNavigate, onRefr
           <p className="page-subtitle">
             {sysState?.today
               ? `${sysState.today.weekday_fa}، ${sysState.today.jd} ${sysState.today.jm_name} ${sysState.today.jy}`
-              : 'نمای کلی کارها، سلامت و امور مالی امروز'}
+              : 'نمای کلی کارها و بخش‌های زندگی امروز'}
             {sysState?.today?.occasion ? ` • ${sysState.today.occasion}` : ''}
           </p>
         </div>
@@ -100,20 +100,20 @@ export const TodayView: React.FC<Props> = ({ sysState, tasks, onNavigate, onRefr
           </div>
         </div>
 
-        <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => onNavigate('health')}>
+        <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => onNavigate('life', 'health')}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span className="stat-label">سلامت و آمادگی بدن</span>
+            <span className="stat-label">بخش‌های زندگی • سلامت</span>
             <HeartPulse size={17} color="var(--emerald)" />
           </div>
           <div className="stat-value">{pulse ? `${pulse.readiness_score} از ۱۰۰` : '—'}</div>
           <div className="stat-hint">
-            {pulse ? `خواب: ${pulse.sleep_hours} ساعت • آب: ${pulse.water_ml} میلی‌لیتر` : 'مشاهده پرونده سلامت'}
+            {pulse ? `خواب: ${pulse.sleep_hours} ساعت • آب: ${pulse.water_ml} میلی‌لیتر` : 'مشاهده سلامت و ورزش'}
           </div>
         </div>
 
-        <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => onNavigate('finance')}>
+        <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => onNavigate('life', 'finance')}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span className="stat-label">خالص دارایی‌ها</span>
+            <span className="stat-label">بخش‌های زندگی • امور مالی</span>
             <Landmark size={17} color="var(--amber)" />
           </div>
           <div className="stat-value">{fmtTomanShort(pulse?.net_worth_irt)}</div>
@@ -138,7 +138,7 @@ export const TodayView: React.FC<Props> = ({ sysState, tasks, onNavigate, onRefr
         </div>
       </form>
 
-      {/* Priority Tasks & QuickShortcuts */}
+      {/* Priority Tasks & Quick Shortcuts */}
       <div className="grid-2">
         <section className="panel">
           <div className="panel-header">
@@ -187,21 +187,21 @@ export const TodayView: React.FC<Props> = ({ sysState, tasks, onNavigate, onRefr
 
         <section className="panel">
           <div className="panel-header">
-            <h2 className="panel-title">دسترسی سریع به بخش‌ها</h2>
+            <h2 className="panel-title">دسترسی سریع</h2>
           </div>
           <div className="list-stack">
-            <div className="list-row" style={{ cursor: 'pointer' }} onClick={() => onNavigate('health')}>
+            <div className="list-row" style={{ cursor: 'pointer' }} onClick={() => onNavigate('life', 'health')}>
               <div>
-                <div style={{ fontWeight: 600 }}>ثبت خواب، تغذیه، ورزش و آزمایش خون</div>
-                <div className="stat-hint">مربی ورزشی تطبیقی، بررسی تداخل دارو و شبیه‌ساز سلامت</div>
+                <div style={{ fontWeight: 600 }}>بخش‌های زندگی • سلامت و ورزش</div>
+                <div className="stat-hint">ثبت خواب، برنامه تمرینی، تغذیه و آزمایش خون</div>
               </div>
               <ArrowLeft size={16} color="var(--text-muted)" />
             </div>
 
-            <div className="list-row" style={{ cursor: 'pointer' }} onClick={() => onNavigate('finance')}>
+            <div className="list-row" style={{ cursor: 'pointer' }} onClick={() => onNavigate('life', 'finance')}>
               <div>
-                <div style={{ fontWeight: 600 }}>ثبت هزینه با پیامک بانکی، بودجه و سرمایه‌گذاری</div>
-                <div className="stat-hint">دفتر تراکنش‌ها، اقساط، مدیریت وام و چشم‌انداز تورمی</div>
+                <div style={{ fontWeight: 600 }}>بخش‌های زندگی • امور مالی و دارایی</div>
+                <div className="stat-hint">ثبت با پیامک بانکی، بودجه، سرمایه‌گذاری و آینده‌نگری</div>
               </div>
               <ArrowLeft size={16} color="var(--text-muted)" />
             </div>

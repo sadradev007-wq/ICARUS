@@ -3,63 +3,66 @@ import {
   BookOpen,
   CalendarCheck2,
   Compass,
-  HeartPulse,
-  Landmark,
+  Layers,
   MessageSquare,
   Moon,
-  PanelRightClose,
-  PanelRightOpen,
   Search,
   Settings,
   Sun,
 } from 'lucide-react';
 import { apiJson } from './api';
-import { SystemState, TaskItem, WorkspaceSection } from './types';
+import { LifeDomain, SystemState, TaskItem, WorkspaceSection } from './types';
 import { TodayView } from './views/TodayView';
 import { AssistantView } from './views/AssistantView';
 import { PlannerView } from './views/PlannerView';
-import { HealthView } from './views/HealthView';
-import { FinanceView } from './views/FinanceView';
+import { LifeDomainsView } from './views/LifeDomainsView';
 import { NotesView } from './views/NotesView';
 import { SettingsView } from './views/SettingsView';
 
-const NAV_GROUPS: Array<{
-  title: string;
-  items: Array<{ id: WorkspaceSection; label: string; icon: React.ReactNode }>;
+const DOCK_ITEMS: Array<{
+  id: WorkspaceSection;
+  label: string;
+  icon: React.ReactNode;
 }> = [
-  {
-    title: 'برنامه روزانه',
-    items: [
-      { id: 'today', label: 'میز کار امروز', icon: <Compass size={17} /> },
-      { id: 'assistant', label: 'دستیار هوشمند', icon: <MessageSquare size={17} /> },
-      { id: 'planner', label: 'کارها و تقویم', icon: <CalendarCheck2 size={17} /> },
-    ],
-  },
-  {
-    title: 'زندگی شخصی',
-    items: [
-      { id: 'health', label: 'سلامت و ورزش', icon: <HeartPulse size={17} /> },
-      { id: 'finance', label: 'امور مالی', icon: <Landmark size={17} /> },
-    ],
-  },
-  {
-    title: 'دانش و سامانه',
-    items: [
-      { id: 'notes', label: 'یادداشت‌ها و اسناد', icon: <BookOpen size={17} /> },
-      { id: 'settings', label: 'تنظیمات', icon: <Settings size={17} /> },
-    ],
-  },
+  { id: 'today', label: 'امروز', icon: <Compass size={18} /> },
+  { id: 'assistant', label: 'دستیار هوشمند', icon: <MessageSquare size={18} /> },
+  { id: 'planner', label: 'کارها و تقویم', icon: <CalendarCheck2 size={18} /> },
+  { id: 'life', label: 'بخش‌های زندگی', icon: <Layers size={18} /> },
+  { id: 'notes', label: 'یادداشت‌ها', icon: <BookOpen size={18} /> },
+  { id: 'settings', label: 'تنظیمات', icon: <Settings size={18} /> },
+];
+
+const QUICK_JUMP_TARGETS: Array<{
+  key: string;
+  label: string;
+  section: WorkspaceSection;
+  domain?: LifeDomain;
+}> = [
+  { key: 'today', label: 'میز کار امروز', section: 'today' },
+  { key: 'assistant', label: 'دستیار هوشمند', section: 'assistant' },
+  { key: 'planner', label: 'کارها و تقویم شمسی', section: 'planner' },
+  { key: 'life-health', label: 'بخش‌های زندگی • سلامت و ورزش', section: 'life', domain: 'health' },
+  { key: 'life-finance', label: 'بخش‌های زندگی • امور مالی و دارایی', section: 'life', domain: 'finance' },
+  { key: 'notes', label: 'یادداشت‌ها و اسناد', section: 'notes' },
+  { key: 'settings', label: 'تنظیمات و حریم خصوصی', section: 'settings' },
 ];
 
 export const App: React.FC = () => {
   const [section, setSection] = useState<WorkspaceSection>('today');
-  const [collapsed, setCollapsed] = useState(false);
+  const [lifeDomain, setLifeDomain] = useState<LifeDomain>('health');
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [sysState, setSysState] = useState<SystemState | null>(null);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const [quickOpen, setQuickOpen] = useState(false);
   const [quickQuery, setQuickQuery] = useState('');
+
+  const handleNavigate = useCallback((sec: WorkspaceSection, domain?: LifeDomain) => {
+    setSection(sec);
+    if (domain) {
+      setLifeDomain(domain);
+    }
+  }, []);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -115,100 +118,34 @@ export const App: React.FC = () => {
 
   const openTaskCount = tasks.filter((t) => t.status !== 'completed' && t.status !== 'archived').length;
 
-  const allNavItems = NAV_GROUPS.flatMap((g) => g.items);
-  const filteredQuickItems = allNavItems.filter((it) =>
+  const filteredQuickItems = QUICK_JUMP_TARGETS.filter((it) =>
     !quickQuery.trim() ? true : it.label.includes(quickQuery.trim())
   );
 
   return (
     <div className="app-layout">
-      {/* Single Cohesive RTL Sidebar */}
-      <aside className={`sidebar ${collapsed ? 'collapsed' : ''}`}>
-        <div className="sidebar-brand">
-          <div className="brand-mark">ا</div>
-          {!collapsed && (
-            <div className="brand-copy">
-              <div className="brand-title">ایکاروس</div>
-              <div className="brand-sub">دستیار هوشمند زندگی شخصی</div>
-            </div>
-          )}
-        </div>
-
-        <nav className="nav-groups">
-          {NAV_GROUPS.map((grp) => (
-            <div key={grp.title} className="nav-group">
-              <div className="nav-group-label">{grp.title}</div>
-              {grp.items.map((item) => (
-                <button
-                  key={item.id}
-                  className={`nav-btn ${section === item.id ? 'active' : ''}`}
-                  onClick={() => setSection(item.id)}
-                  title={collapsed ? item.label : undefined}
-                >
-                  {item.icon}
-                  {!collapsed && <span>{item.label}</span>}
-                  {!collapsed && item.id === 'planner' && openTaskCount > 0 && (
-                    <span className="nav-badge">{openTaskCount.toLocaleString('fa-IR')}</span>
-                  )}
-                </button>
-              ))}
-            </div>
-          ))}
-        </nav>
-
-        <div className="sidebar-footer">
-          {!collapsed && sysState?.today && (
-            <div className="sidebar-date-box">
-              <strong>
-                {sysState.today.weekday_fa} {sysState.today.jd} {sysState.today.jm_name}
-              </strong>
-              <div className="ltr-num">{sysState.today.iso_date}</div>
-            </div>
-          )}
-
-          <div style={{ display: 'flex', gap: '0.35rem', justifyContent: collapsed ? 'center' : 'space-between' }}>
-            {!collapsed && (
-              <button className="btn btn-ghost btn-sm" onClick={() => setQuickOpen(true)} title="جست‌وجوی سریع (Ctrl+K)">
-                <Search size={15} /> پرش سریع
-              </button>
-            )}
-            <div style={{ display: 'flex', gap: '0.25rem' }}>
-              {!collapsed && (
-                <button
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-                  title="تغییر حالت روشن/تیره"
-                >
-                  {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
-                </button>
-              )}
-              <button
-                className="btn btn-ghost btn-sm"
-                onClick={() => setCollapsed((c) => !c)}
-                title={collapsed ? 'باز کردن منو' : 'جمع کردن منو'}
-              >
-                {collapsed ? <PanelRightOpen size={16} /> : <PanelRightClose size={16} />}
-              </button>
-            </div>
-          </div>
-        </div>
-      </aside>
-
-      {/* Spacious Single Main Workspace */}
+      {/* Spacious Full-Width Main Workspace */}
       <main className="workspace">
         {section === 'today' && (
           <TodayView
             sysState={sysState}
             tasks={tasks}
-            onNavigate={setSection}
+            onNavigate={handleNavigate}
             onRefresh={refreshAll}
             onNotify={notify}
           />
         )}
         {section === 'assistant' && <AssistantView onRefreshShell={refreshAll} onNotify={notify} />}
         {section === 'planner' && <PlannerView tasks={tasks} onRefresh={refreshAll} onNotify={notify} />}
-        {section === 'health' && <HealthView onRefreshShell={refreshAll} onNotify={notify} />}
-        {section === 'finance' && <FinanceView onRefreshShell={refreshAll} onNotify={notify} />}
+        {section === 'life' && (
+          <LifeDomainsView
+            domain={lifeDomain}
+            onChangeDomain={setLifeDomain}
+            sysState={sysState}
+            onRefreshShell={refreshAll}
+            onNotify={notify}
+          />
+        )}
         {section === 'notes' && <NotesView onNotify={notify} />}
         {section === 'settings' && (
           <SettingsView
@@ -221,13 +158,53 @@ export const App: React.FC = () => {
         )}
       </main>
 
+      {/* Anchored Bottom Navigation Dock */}
+      <div className="bottom-nav-wrap">
+        <nav className="bottom-nav" aria-label="منوی اصلی">
+          {DOCK_ITEMS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`dock-btn ${section === item.id ? 'active' : ''}`}
+              onClick={() => setSection(item.id)}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+              {item.id === 'planner' && openTaskCount > 0 && (
+                <span className="dock-badge">{openTaskCount.toLocaleString('fa-IR')}</span>
+              )}
+            </button>
+          ))}
+
+          <div className="dock-divider" />
+
+          <button
+            type="button"
+            className="dock-icon-btn"
+            onClick={() => setQuickOpen(true)}
+            title="پرش سریع به بخش‌ها (Ctrl+K)"
+          >
+            <Search size={17} />
+          </button>
+
+          <button
+            type="button"
+            className="dock-icon-btn"
+            onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+            title={theme === 'dark' ? 'حالت روشن' : 'حالت تیره'}
+          >
+            {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+          </button>
+        </nav>
+      </div>
+
       {/* Quick Switcher Modal (Ctrl+K) */}
       {quickOpen && (
         <div className="modal-backdrop" onClick={() => setQuickOpen(false)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <input
               className="input"
-              placeholder="رفتن به بخش موردنظر..."
+              placeholder="رفتن سریع به بخش موردنظر..."
               value={quickQuery}
               onChange={(e) => setQuickQuery(e.target.value)}
               autoFocus
@@ -235,15 +212,16 @@ export const App: React.FC = () => {
             <div className="list-stack" style={{ marginTop: '0.75rem' }}>
               {filteredQuickItems.map((it) => (
                 <button
-                  key={it.id}
-                  className="nav-btn"
+                  key={it.key}
+                  type="button"
+                  className="dock-btn"
+                  style={{ width: '100%', justifyContent: 'flex-start' }}
                   onClick={() => {
-                    setSection(it.id);
+                    handleNavigate(it.section, it.domain);
                     setQuickOpen(false);
                     setQuickQuery('');
                   }}
                 >
-                  {it.icon}
                   <span>{it.label}</span>
                 </button>
               ))}

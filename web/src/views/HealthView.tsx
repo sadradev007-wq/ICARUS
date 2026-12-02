@@ -3,13 +3,14 @@ import { Check, Droplets, Plus, Wind } from 'lucide-react';
 import { apiJson } from '../api';
 
 interface Props {
+  embedded?: boolean;
   onRefreshShell: () => Promise<void>;
   onNotify: (msg: string) => void;
 }
 
 type HealthTab = 'overview' | 'fitness' | 'nutrition' | 'medical';
 
-export const HealthView: React.FC<Props> = ({ onRefreshShell, onNotify }) => {
+export const HealthView: React.FC<Props> = ({ embedded = false, onRefreshShell, onNotify }) => {
   const [data, setData] = useState<any | null>(null);
   const [tab, setTab] = useState<HealthTab>('overview');
 
@@ -104,7 +105,7 @@ export const HealthView: React.FC<Props> = ({ onRefreshShell, onNotify }) => {
 
   if (!data) {
     return (
-      <div className="page-container">
+      <div className={embedded ? 'section-stack' : 'page-container'}>
         <div className="panel">در حال بارگذاری اطلاعات سلامت...</div>
       </div>
     );
@@ -116,12 +117,23 @@ export const HealthView: React.FC<Props> = ({ onRefreshShell, onNotify }) => {
   const waterPct = Math.min(100, Math.round((data.daily_log.water_ml / data.profile.water_goal_ml) * 100));
 
   return (
-    <div className="page-container">
-      <header className="page-header">
-        <div>
-          <h1 className="page-title">سلامت و ورزش</h1>
-          <p className="page-subtitle">پایش روزانه بدن، برنامه تمرینی هوشمند، تغذیه و پرونده پزشکی شخصی</p>
+    <div className={embedded ? 'section-stack' : 'page-container'}>
+      <div className="page-header" style={{ alignItems: 'center' }}>
+        <div className="seg-tabs">
+          <button className={`seg-tab ${tab === 'overview' ? 'active' : ''}`} onClick={() => setTab('overview')}>
+            وضعیت امروز
+          </button>
+          <button className={`seg-tab ${tab === 'fitness' ? 'active' : ''}`} onClick={() => setTab('fitness')}>
+            ورزش و تمرین
+          </button>
+          <button className={`seg-tab ${tab === 'nutrition' ? 'active' : ''}`} onClick={() => setTab('nutrition')}>
+            تغذیه و وعده‌ها
+          </button>
+          <button className={`seg-tab ${tab === 'medical' ? 'active' : ''}`} onClick={() => setTab('medical')}>
+            پزشکی و آزمایش‌ها
+          </button>
         </div>
+
         <div className="header-actions">
           <button
             className="btn btn-sm"
@@ -138,7 +150,7 @@ export const HealthView: React.FC<Props> = ({ onRefreshShell, onNotify }) => {
             <Plus size={14} /> ثبت وزن و فشارخون
           </button>
         </div>
-      </header>
+      </div>
 
       {/* Emergency Warning Banner ONLY when triggered */}
       {intel.safety_red_flags?.triggers?.length > 0 && (
@@ -197,22 +209,6 @@ export const HealthView: React.FC<Props> = ({ onRefreshShell, onNotify }) => {
           </div>
         </div>
       )}
-
-      {/* 4 Clean Sub-Tabs */}
-      <div className="seg-tabs">
-        <button className={`seg-tab ${tab === 'overview' ? 'active' : ''}`} onClick={() => setTab('overview')}>
-          وضعیت امروز
-        </button>
-        <button className={`seg-tab ${tab === 'fitness' ? 'active' : ''}`} onClick={() => setTab('fitness')}>
-          ورزش و تمرین
-        </button>
-        <button className={`seg-tab ${tab === 'nutrition' ? 'active' : ''}`} onClick={() => setTab('nutrition')}>
-          تغذیه و وعده‌ها
-        </button>
-        <button className={`seg-tab ${tab === 'medical' ? 'active' : ''}`} onClick={() => setTab('medical')}>
-          پزشکی و آزمایش‌ها
-        </button>
-      </div>
 
       {/* TAB 1: Overview */}
       {tab === 'overview' && (

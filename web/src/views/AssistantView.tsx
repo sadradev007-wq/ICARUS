@@ -70,7 +70,7 @@ export const AssistantView: React.FC<Props> = ({ onRefreshShell, onNotify }) => 
   };
 
   return (
-    <div className="page-container" style={{ height: 'calc(100vh - 3.6rem)', gap: '0.9rem' }}>
+    <div className="page-container" style={{ height: 'calc(100vh - 8.6rem)', gap: '0.9rem' }}>
       <header className="page-header">
         <div>
           <h1 className="page-title">دستیار هوشمند</h1>

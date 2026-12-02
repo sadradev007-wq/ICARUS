@@ -2,10 +2,11 @@ export type WorkspaceSection =
   | 'today'
   | 'assistant'
   | 'planner'
-  | 'health'
-  | 'finance'
+  | 'life'
   | 'notes'
   | 'settings';
+
+export type LifeDomain = 'health' | 'finance';
 
 export interface DualDateInfo {
   iso_date: string;
