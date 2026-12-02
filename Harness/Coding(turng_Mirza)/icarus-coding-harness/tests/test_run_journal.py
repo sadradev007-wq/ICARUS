@@ -19,7 +19,7 @@ class RunJournalTests(unittest.TestCase):
             journal.record("tool_started", 2, tool="write_file", outcome="started")
             journal.record("tool_completed", 2, tool="write_file", outcome="returned")
 
-            path = root / ".icarus" / "runs" / (("a" * 32) + ".jsonl")
+            path = root / ".icarus_data" / "harness-runs" / (("a" * 32) + ".jsonl")
             records = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
             self.assertEqual([item["sequence"] for item in records], [1, 2, 3])
             self.assertEqual(records[1]["tool"], "write_file")
@@ -31,6 +31,7 @@ class RunJournalTests(unittest.TestCase):
             )
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
             self.assertEqual(stat.S_IMODE(path.parent.stat().st_mode), 0o700)
+            self.assertFalse((root / ".icarus").exists())
             self.assertNotIn("password", path.read_text(encoding="utf-8"))
 
     def test_rejects_invalid_identifiers_and_event_fields(self):
@@ -68,14 +69,14 @@ class RunJournalTests(unittest.TestCase):
                 self.skipTest("directory symlinks are unavailable")
             with self.assertRaises(RunJournalError):
                 journal.record("run_started")
-            self.assertFalse((outside / "workspace" / ".icarus").exists())
+            self.assertFalse((outside / "workspace" / ".icarus_data").exists())
 
     def test_rejects_symlinked_run_file(self):
         if os.name != "posix":
             self.skipTest("no-follow descriptor checks are POSIX-only")
         with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryDirectory() as outside:
             root = Path(temp)
-            runs = root / ".icarus" / "runs"
+            runs = root / ".icarus_data" / "harness-runs"
             runs.mkdir(parents=True, mode=0o700)
             target = Path(outside) / "target.jsonl"
             target.write_text("", encoding="utf-8")
@@ -92,9 +93,9 @@ class RunJournalTests(unittest.TestCase):
             self.skipTest("no-follow descriptor checks are POSIX-only")
         with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryDirectory() as outside:
             root = Path(temp)
-            (root / ".icarus").mkdir(mode=0o700)
+            (root / ".icarus_data").mkdir(mode=0o700)
             try:
-                (root / ".icarus" / "runs").symlink_to(outside, target_is_directory=True)
+                (root / ".icarus_data" / "harness-runs").symlink_to(outside, target_is_directory=True)
             except (OSError, NotImplementedError):
                 self.skipTest("directory symlinks are unavailable")
             with self.assertRaises(RunJournalError):
@@ -106,7 +107,7 @@ class RunJournalTests(unittest.TestCase):
             self.skipTest("POSIX permissions are required")
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            runs = root / ".icarus" / "runs"
+            runs = root / ".icarus_data" / "harness-runs"
             runs.mkdir(parents=True, mode=0o700)
             runs.chmod(0o755)
             with self.assertRaises(RunJournalError):
@@ -117,7 +118,7 @@ class RunJournalTests(unittest.TestCase):
             self.skipTest("POSIX hard links are required")
         with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryDirectory() as outside:
             root = Path(temp)
-            runs = root / ".icarus" / "runs"
+            runs = root / ".icarus_data" / "harness-runs"
             runs.mkdir(parents=True, mode=0o700)
             log = runs / (("1" * 32) + ".jsonl")
             log.write_text("", encoding="utf-8")

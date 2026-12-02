@@ -59,7 +59,7 @@ class RunJournal:
             if descriptor >= 0:
                 os.close(descriptor)
 
-    def _open_runs_directory(self) -> int:
+    def _open_journal_directory(self) -> int:
         if (
             os.name != "posix" or fcntl is None
             or not hasattr(os, "O_DIRECTORY") or not hasattr(os, "O_NOFOLLOW")
@@ -73,11 +73,11 @@ class RunJournal:
         runs_fd = None
         try:
             try:
-                os.mkdir(".icarus", 0o700, dir_fd=root_fd)
+                os.mkdir(".icarus_data", 0o700, dir_fd=root_fd)
             except FileExistsError:
                 pass
             try:
-                meta_fd = os.open(".icarus", directory_flags, dir_fd=root_fd)
+                meta_fd = os.open(".icarus_data", directory_flags, dir_fd=root_fd)
             except OSError:
                 raise RunJournalError("workspace metadata directory is not a safe real directory") from None
             meta_stat = os.fstat(meta_fd)
@@ -89,11 +89,11 @@ class RunJournal:
                 raise RunJournalError("workspace metadata directory is not safely owned and writable")
 
             try:
-                os.mkdir("runs", 0o700, dir_fd=meta_fd)
+                os.mkdir("harness-runs", 0o700, dir_fd=meta_fd)
             except FileExistsError:
                 pass
             try:
-                runs_fd = os.open("runs", directory_flags, dir_fd=meta_fd)
+                runs_fd = os.open("harness-runs", directory_flags, dir_fd=meta_fd)
             except OSError:
                 raise RunJournalError("run journal directory is not a safe real directory") from None
             runs_stat = os.fstat(runs_fd)
@@ -155,7 +155,7 @@ class RunJournal:
         file_fd = None
         locked = False
         try:
-            directory_fd = self._open_runs_directory()
+            directory_fd = self._open_journal_directory()
             filename = f"{self.run_id}.jsonl"
             try:
                 file_fd = os.open(

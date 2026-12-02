@@ -17,7 +17,7 @@ Enable it explicitly in the workspace configuration:
 
 After an approved runtime is activated, records are written to:
 
-`<workspace>/.icarus/runs/<run_id>.jsonl`
+`<workspace>/.icarus_data/harness-runs/<run_id>.jsonl`
 
 The journal records a schema version, run ID, monotonic sequence number, UTC
 timestamp, fixed event name, step number, and (for tool events) the registered
@@ -32,7 +32,7 @@ arbitrary metadata.
 
 - POSIX directory-descriptor access with `O_NOFOLLOW`; symlinked metadata,
   run directories, and log files are rejected.
-- `.icarus/runs` is created with mode `0700`; log files use `0600`.
+- `.icarus_data/harness-runs` is created with mode `0700`; log files use `0600`.
 - Existing directories/files with unsafe permissions, non-regular files, or
   multiple hard links are rejected.
 - Each record is appended under an exclusive file lock and synced.
@@ -47,5 +47,9 @@ to replay or resume model/tool execution. The runtime kill switch remains
 independent and is not changed by enabling logging.
 
 The journal is opt-in because even event metadata can reveal that a tool or
-project workflow was used. Treat the workspace's `.icarus` directory as
+project workflow was used. Treat the workspace's `.icarus_data` directory as
 private local state.
+
+In the ICARUS repository, the root `.gitignore` excludes `.icarus_data/`,
+so journal files do not appear as untracked source changes. Other workspaces
+should add `.icarus_data/` to their ignore rules if they use Git.
