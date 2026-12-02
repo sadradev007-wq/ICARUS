@@ -1,11 +1,19 @@
 {
-  "name": "ICARUS Autonomous Agent OS",
-  "short_name": "ICARUS",
-  "description": "سیستم‌عامل هوشمند شخصی، مهندس نرم‌افزار خودکار و لشکر ۵۰۰ ایجنتی",
+  "name": "ایکاروس — دستیار هوشمند شخصی | ICARUS",
+  "short_name": "ایکاروس",
+  "description": "دستیار هوشمند زندگی شخصی، برنامه‌ریزی روزانه، سلامت و امور مالی",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#090d16",
-  "theme_color": "#090d16",
+  "background_color": "#0b0d13",
+  "theme_color": "#2563eb",
   "lang": "fa",
-  "dir": "rtl"
+  "dir": "rtl",
+  "icons": [
+    {
+      "src": "/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
 }

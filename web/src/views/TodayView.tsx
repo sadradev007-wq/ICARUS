@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowLeft, CheckCircle2, Clock, HeartPulse, Landmark, ListChecks, Plus } from 'lucide-react';
 import { apiJson } from '../api';
+import { IcarusLogo } from '../components/BrandLogos';
 import { LifeDomain, SystemState, TaskItem, WorkspaceSection } from '../types';
 
 interface Props {
@@ -69,14 +70,17 @@ export const TodayView: React.FC<Props> = ({ sysState, tasks, onNavigate, onRefr
   return (
     <div className="page-container">
       <header className="page-header">
-        <div>
-          <h1 className="page-title">میز کار امروز</h1>
-          <p className="page-subtitle">
-            {sysState?.today
-              ? `${sysState.today.weekday_fa}، ${sysState.today.jd} ${sysState.today.jm_name} ${sysState.today.jy}`
-              : 'نمای کلی کارها و بخش‌های زندگی امروز'}
-            {sysState?.today?.occasion ? ` • ${sysState.today.occasion}` : ''}
-          </p>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
+          <IcarusLogo size={44} />
+          <div>
+            <h1 className="page-title">میز کار امروز</h1>
+            <p className="page-subtitle">
+              {sysState?.today
+                ? `${sysState.today.weekday_fa}، ${sysState.today.jd} ${sysState.today.jm_name} ${sysState.today.jy}`
+                : 'نمای کلی کارها و بخش‌های زندگی امروز'}
+              {sysState?.today?.occasion ? ` • ${sysState.today.occasion}` : ''}
+            </p>
+          </div>
         </div>
         <div className="header-actions">
           <button className="btn btn-primary" onClick={() => onNavigate('assistant')}>

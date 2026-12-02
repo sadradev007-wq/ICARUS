@@ -1,5 +1,5 @@
 import React from 'react';
-import { HeartPulse, Landmark } from 'lucide-react';
+import { FinanceDomainLogo, HealthDomainLogo } from '../components/BrandLogos';
 import { LifeDomain, SystemState } from '../types';
 import { HealthView } from './HealthView';
 import { FinanceView } from './FinanceView';
@@ -38,22 +38,22 @@ export const LifeDomainsView: React.FC<Props> = ({
         </div>
       </header>
 
-      {/* Clean Unified Domain Switcher: Health vs Finance */}
+      {/* Clean Unified Domain Switcher: Health vs Finance with Custom Emblems */}
       <div className="domain-switcher">
         <button
           type="button"
           className={`domain-card ${domain === 'health' ? 'active-health' : ''}`}
           onClick={() => onChangeDomain('health')}
         >
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 800, fontSize: '1.02rem' }}>
-              <HeartPulse size={19} color="var(--emerald)" />
-              <span>سلامت و ورزش</span>
-            </div>
-            <div className="stat-hint" style={{ marginTop: '0.25rem' }}>
-              {pulse
-                ? `آمادگی بدن: ${pulse.readiness_score} از ۱۰۰ • خواب: ${pulse.sleep_hours} ساعت`
-                : 'وضعیت روزانه، برنامه تمرینی، تغذیه و آزمایش‌ها'}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
+            <HealthDomainLogo size={42} />
+            <div>
+              <div style={{ fontWeight: 800, fontSize: '1.02rem' }}>سلامت و ورزش</div>
+              <div className="stat-hint" style={{ marginTop: '0.18rem' }}>
+                {pulse
+                  ? `آمادگی بدن: ${pulse.readiness_score} از ۱۰۰ • خواب: ${pulse.sleep_hours} ساعت`
+                  : 'وضعیت روزانه، برنامه تمرینی، تغذیه و آزمایش‌ها'}
+              </div>
             </div>
           </div>
           <span className={`pill ${domain === 'health' ? 'pill-green' : ''}`}>
@@ -66,15 +66,15 @@ export const LifeDomainsView: React.FC<Props> = ({
           className={`domain-card ${domain === 'finance' ? 'active-finance' : ''}`}
           onClick={() => onChangeDomain('finance')}
         >
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 800, fontSize: '1.02rem' }}>
-              <Landmark size={19} color="var(--accent)" />
-              <span>امور مالی و دارایی</span>
-            </div>
-            <div className="stat-hint" style={{ marginTop: '0.25rem' }}>
-              {pulse
-                ? `خالص دارایی: ${fmtShort(pulse.net_worth_irt)} • پس‌انداز: ${pulse.savings_rate_pct}٪`
-                : 'حساب‌ها و تراکنش‌ها، بودجه، سرمایه‌گذاری و آینده‌نگری'}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
+            <FinanceDomainLogo size={42} />
+            <div>
+              <div style={{ fontWeight: 800, fontSize: '1.02rem' }}>امور مالی و دارایی</div>
+              <div className="stat-hint" style={{ marginTop: '0.18rem' }}>
+                {pulse
+                  ? `خالص دارایی: ${fmtShort(pulse.net_worth_irt)} • پس‌انداز: ${pulse.savings_rate_pct}٪`
+                  : 'حساب‌ها و تراکنش‌ها، بودجه، سرمایه‌گذاری و آینده‌نگری'}
+              </div>
             </div>
           </div>
           <span className={`pill ${domain === 'finance' ? 'pill-blue' : ''}`}>

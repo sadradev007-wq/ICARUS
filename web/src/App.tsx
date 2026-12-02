@@ -11,6 +11,7 @@ import {
   Sun,
 } from 'lucide-react';
 import { apiJson } from './api';
+import { IcarusLogo } from './components/BrandLogos';
 import { LifeDomain, SystemState, TaskItem, WorkspaceSection } from './types';
 import { TodayView } from './views/TodayView';
 import { AssistantView } from './views/AssistantView';
@@ -151,7 +152,7 @@ export const App: React.FC = () => {
           <SettingsView
             sysState={sysState}
             theme={theme}
-            onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+            onSetTheme={setTheme}
             onRefreshShell={refreshAll}
             onNotify={notify}
           />
@@ -161,6 +162,18 @@ export const App: React.FC = () => {
       {/* Anchored Bottom Navigation Dock */}
       <div className="bottom-nav-wrap">
         <nav className="bottom-nav" aria-label="منوی اصلی">
+          <button
+            type="button"
+            className="dock-icon-btn"
+            onClick={() => setSection('today')}
+            title="ایکاروس — میز کار امروز"
+            style={{ width: 38, height: 38 }}
+          >
+            <IcarusLogo size={28} />
+          </button>
+
+          <div className="dock-divider" />
+
           {DOCK_ITEMS.map((item) => (
             <button
               key={item.id}
