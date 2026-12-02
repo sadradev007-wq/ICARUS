@@ -25,7 +25,9 @@ const fmtToman = (n: number) => `${Math.round(n).toLocaleString('fa-IR')} توم
 
 export const FinanceStudioView: React.FC<Props> = ({ onRefreshShell, onNotify }) => {
   const [data, setData] = useState<any>(null);
-  const [subTab, setSubTab] = useState<'ledger' | 'budgets' | 'bills' | 'portfolio' | 'goals' | 'simulator'>('ledger');
+  const [subTab, setSubTab] = useState<
+    'council' | 'ledger' | 'budgets' | 'bills' | 'portfolio' | 'goals' | 'wealth_tax_debt' | 'simulator'
+  >('council');
 
   // Transfer & Simulator State
   const [trFrom, setTrFrom] = useState('');
@@ -78,9 +80,35 @@ export const FinanceStudioView: React.FC<Props> = ({ onRefreshShell, onNotify })
   const [goalTitle, setGoalTitle] = useState('');
   const [goalTarget, setGoalTarget] = useState('');
 
+  // 12-Agent Financial Intelligence State
+  const [councilQuery, setCouncilQuery] = useState('');
+  const [councilRes, setCouncilRes] = useState<any>(null);
+  const [scamText, setScamText] = useState('پیشنهاد سرمایه‌گذاری با سود تضمینی ماهانه ۱۲ درصد دلاری بدون ریسک و پورسانت زیرمجموعه');
+  const [scamRes, setScamRes] = useState<any>(null);
+  const [extraDebtPay, setExtraDebtPay] = useState('4000000');
+  const [debtRes, setDebtRes] = useState<any>(null);
+  const [liabTitle, setLiabTitle] = useState('');
+  const [liabLender, setLiabLender] = useState('');
+  const [liabPrin, setLiabPrin] = useState('');
+  const [liabApr, setLiabApr] = useState('23');
+  const [liabMonths, setLiabMonths] = useState('24');
+  const [taxGross, setTaxGross] = useState('850000000');
+  const [taxDed, setTaxDed] = useState('140000000');
+  const [scenSaving, setScenSaving] = useState('20000000');
+  const [scenExp, setScenExp] = useState('35000000');
+  const [scenYears, setScenYears] = useState('10');
+  const [scenInf, setScenInf] = useState('32');
+  const [scenNom, setScenNom] = useState('38');
+  const [scenRes, setScenRes] = useState<any>(null);
+
   const load = useCallback(async () => {
-    const res = await apiJson('/api/finance/dashboard');
+    const res = await apiJson<any>('/api/finance/dashboard');
     setData(res);
+    if (res.intelligence) {
+      setCouncilRes(res.intelligence.multi_agent_council);
+      setDebtRes(res.intelligence.debt_strategies);
+      setScenRes(res.intelligence.wealth_scenarios);
+    }
   }, []);
 
   useEffect(() => {
@@ -261,9 +289,14 @@ export const FinanceStudioView: React.FC<Props> = ({ onRefreshShell, onNotify })
             </div>
           </div>
 
-          <a href="/api/finance/export.csv" download className="btn" style={{ textDecoration: 'none' }}>
-            <Download size={15} color="var(--accent)" /> خروجی اکسل/CSV دفتر کل
-          </a>
+          <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+            <a href="/api/finance/export.csv" download className="btn btn-xs" style={{ textDecoration: 'none' }}>
+              <Download size={14} color="var(--accent)" /> خروجی CSV دفتر کل
+            </a>
+            <a href="/api/finance/backup.json" download="icarus-finance-backup.json" className="btn btn-xs btn-primary" style={{ textDecoration: 'none' }}>
+              🔒 پشتیبان رمزنگاری‌پذیر (JSON)
+            </a>
+          </div>
         </div>
 
         <div className="kpi-grid" style={{ marginTop: '1rem' }}>
@@ -348,6 +381,12 @@ export const FinanceStudioView: React.FC<Props> = ({ onRefreshShell, onNotify })
 
       {/* Sub-Tabs */}
       <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+        <button className={`btn btn-xs ${subTab === 'council' ? 'btn-primary' : ''}`} onClick={() => setSubTab('council')}>
+          🏦 شورای ۱۲ عامل، استرس‌تست و ضدکلاهبرداری
+        </button>
+        <button className={`btn btn-xs ${subTab === 'wealth_tax_debt' ? 'btn-primary' : ''}`} onClick={() => setSubTab('wealth_tax_debt')}>
+          ⚖️ بهمن بدهی، بازتوازن، مالیات، تورم و سواد مالی
+        </button>
         <button className={`btn btn-xs ${subTab === 'ledger' ? 'btn-primary' : ''}`} onClick={() => setSubTab('ledger')}>
           <Wallet size={13} /> حساب‌ها و دفتر تراکنش‌ها
         </button>
@@ -364,9 +403,382 @@ export const FinanceStudioView: React.FC<Props> = ({ onRefreshShell, onNotify })
           <Target size={13} /> اهداف پس‌انداز ({data.goals.length})
         </button>
         <button className={`btn btn-xs ${subTab === 'simulator' ? 'btn-primary' : ''}`} onClick={() => setSubTab('simulator')}>
-          <Sparkles size={13} /> انتقال ارز، ماشین‌حساب وام و استقلال مالی (FIRE)
+          <Sparkles size={13} /> انتقال ارز و ماشین‌حساب سریع وام
         </button>
       </div>
+
+      {/* 0A. 12-Agent Financial Intelligence Orchestrator, 6-Vector Stress Tests & Fraud/Approval Shield */}
+      {subTab === 'council' && data.intelligence && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.95rem' }}>
+          {/* 8 Extra Risk/Portfolio KPIs completing the 12 Unified Dashboard Indicators */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '0.6rem' }}>
+            <div className="card-elevated">
+              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>نسبت بدهی به درآمد (DTI)</div>
+              <div style={{ fontSize: '1.05rem', fontWeight: 800 }}>
+                {data.intelligence.risk_and_stress.dti_pct}%{' '}
+                <span className="badge badge-normal">{data.intelligence.risk_and_stress.dti_status}</span>
+              </div>
+            </div>
+            <div className="card-elevated">
+              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>بازده حقیقی سبد (پس از تورم فیشر)</div>
+              <div
+                className="ltr-code"
+                style={{
+                  fontSize: '1.05rem',
+                  fontWeight: 800,
+                  color: data.intelligence.portfolio_analytics.expected_real_return_pct_model >= 0 ? 'var(--success)' : 'var(--danger)',
+                }}
+              >
+                {data.intelligence.portfolio_analytics.expected_real_return_pct_model}% real/yr
+              </div>
+            </div>
+            <div className="card-elevated">
+              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>نوسان و افت بیشینه (MaxDD)</div>
+              <div className="ltr-code" style={{ fontSize: '0.96rem', fontWeight: 800 }}>
+                σ={data.intelligence.portfolio_analytics.estimated_annual_volatility_pct}% • DD={data.intelligence.portfolio_analytics.estimated_max_drawdown_pct}%
+              </div>
+            </div>
+            <div className="card-elevated">
+              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>امتیاز آسیب‌پذیری مالی</div>
+              <div style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--accent)' }}>
+                {data.intelligence.risk_and_stress.vulnerability_score} / ۱۰۰ (هرچه کمتر، امن‌تر)
+              </div>
+            </div>
+          </div>
+
+          {/* Central Orchestrator + 11 Specialist Agents */}
+          <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.4rem' }}>
+              <h3 style={{ margin: 0, fontSize: '0.96rem' }}>
+                🤖 سرپرست هوش مالی و ۱۱ ایجنت تخصصی (Universal Financial Intelligence Orchestrator)
+              </h3>
+              <span className="badge badge-low">بدون تضمین سود • محاسبات عددی قطعی</span>
+            </div>
+
+            <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+              <input
+                className="input"
+                style={{ flex: 1, minWidth: '240px' }}
+                placeholder="پرسش مالی، سناریو یا پیشنهاد سرمایه‌گذاری مشکوک را برای بررسی ۱۲ ایجنت وارد کنید..."
+                value={councilQuery}
+                onChange={(e) => setCouncilQuery(e.target.value)}
+              />
+              <button
+                className="btn btn-primary"
+                onClick={async () => {
+                  const res = await apiJson<any>('/api/finance/council', {
+                    method: 'POST',
+                    body: JSON.stringify({ query: councilQuery }),
+                  });
+                  setCouncilRes(res);
+                  onNotify('شورای ۱۲عاملی هوش مالی تحلیل یکپارچه را بروزرسانی کرد.');
+                }}
+              >
+                هم‌اندیشی ۱۲ ایجنت مالی
+              </button>
+            </div>
+
+            {councilRes && (
+              <>
+                <div className="card-elevated" style={{ borderRight: '4px solid var(--accent)', fontSize: '0.82rem', lineHeight: 1.75 }}>
+                  <strong>حکم تلفیقی سرپرست هوش مالی:</strong> {councilRes.orchestrator_verdict}
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(270px, 1fr))', gap: '0.6rem' }}>
+                  {(councilRes.agents || []).map((ag: any) => (
+                    <div key={ag.agent_id} className="card-elevated" style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <strong style={{ fontSize: '0.79rem' }}>{ag.name}</strong>
+                        <span className="badge badge-normal">Agent {ag.code}</span>
+                      </div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', lineHeight: 1.55 }}>{ag.summary}</div>
+                      <div style={{ fontSize: '0.74rem', fontWeight: 600, color: 'var(--success)' }}>← {ag.action}</div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Macro & Personal Stress Testing + Fraud/Phishing Scanner & Approval Gate */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: '0.9rem' }}>
+            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+              <h3 style={{ margin: 0, fontSize: '0.93rem' }}>🌪️ آزمون بحران و تاب‌آوری (Stress Tests — شبیه‌سازی، نه پیش‌بینی)</h3>
+              {data.intelligence.risk_and_stress.stress_tests.map((st: any) => (
+                <div
+                  key={st.id}
+                  className="card-elevated"
+                  style={{ borderRight: `3px solid ${st.survives_without_asset_fire_sale ? 'var(--success)' : 'var(--danger)'}`, fontSize: '0.76rem' }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700 }}>
+                    <span>{st.title}</span>
+                    <span className={`badge ${st.survives_without_asset_fire_sale ? 'badge-low' : 'badge-critical'}`}>
+                      {st.survives_without_asset_fire_sale ? 'مقاوم ✓' : 'آسیب‌پذیر'}
+                    </span>
+                  </div>
+                  <div style={{ color: 'var(--text-muted)', margin: '0.2rem 0' }}>
+                    اثر شوک: {fmtToman(st.impact_irt)} • نقدینگی پس از شوک: {fmtToman(st.post_shock_liquidity_irt)}
+                  </div>
+                  <div style={{ color: 'var(--text-secondary)' }}>برنامه اقتضایی: {st.contingency_plan}</div>
+                </div>
+              ))}
+            </div>
+
+            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+              <h3 style={{ margin: 0, fontSize: '0.93rem' }}>🛡️ سپر ضدکلاهبرداری، فیشینگ و دروازه تأیید صریح تراکنش‌ها</h3>
+              <textarea
+                className="textarea"
+                rows={2}
+                value={scamText}
+                onChange={(e) => setScamText(e.target.value)}
+                placeholder="متن پیامک مشکوک، لینک ابلاغیه، یا پیشنهاد سود تضمینی را اینجا بررسی کنید..."
+              />
+              <button
+                className="btn btn-primary"
+                onClick={async () => {
+                  const res = await apiJson<any>('/api/finance/fraud-check', {
+                    method: 'POST',
+                    body: JSON.stringify({ offer_text: scamText }),
+                  });
+                  setScamRes(res);
+                }}
+              >
+                بررسی ریسک کلاهبرداری / پانزی / فیشینگ
+              </button>
+              {scamRes && (
+                <div
+                  className="card-elevated"
+                  style={{
+                    borderRight: `3px solid ${scamRes.risk_level === 'critical' ? 'var(--danger)' : 'var(--warning)'}`,
+                    fontSize: '0.77rem',
+                  }}
+                >
+                  <div style={{ fontWeight: 800 }}>امتیاز خطر: {scamRes.risk_score}/100 — {scamRes.verdict}</div>
+                  {(scamRes.red_flags || []).map((rf: string, idx: number) => (
+                    <div key={idx} style={{ color: 'var(--danger)', marginTop: '0.2rem' }}>🚨 {rf}</div>
+                  ))}
+                </div>
+              )}
+
+              <hr style={{ borderColor: 'var(--border)', width: '100%' }} />
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <strong style={{ fontSize: '0.8rem' }}>🔐 صف مجوزهای صریح کاربر (Mandatory Explicit Authorization)</strong>
+                <button
+                  className="btn btn-xs"
+                  onClick={async () => {
+                    await apiJson('/api/finance/approvals', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        action_type: 'rebalance_portfolio',
+                        summary: 'پیشنهاد بازتوازن پله‌ای سبد به سمت تخصیص هدف پروفایل ریسک',
+                        payload: { profile: data.intelligence.portfolio_analytics.target_profile },
+                      }),
+                    });
+                    await load();
+                    onNotify('پیشنهاد بازتوازن در صف تأیید صریح ثبت شد (بدون تأیید شما اجرا نمی‌شود).');
+                  }}
+                >
+                  + ثبت پیشنهاد بازتوازن
+                </button>
+              </div>
+              {(data.intelligence.pending_approvals || []).slice(0, 4).map((ap: any) => (
+                <div key={ap.id} className="card-elevated" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.75rem' }}>
+                  <span>{ap.summary} ({ap.status})</span>
+                  {ap.status === 'pending_approval' && (
+                    <div style={{ display: 'flex', gap: '0.3rem' }}>
+                      <button
+                        className="btn btn-xs btn-emerald"
+                        onClick={async () => {
+                          await apiJson(`/api/finance/approvals/${ap.id}/decide`, {
+                            method: 'POST',
+                            body: JSON.stringify({ decision: 'approve' }),
+                          });
+                          await load();
+                          onNotify('عملیات مالی با مجوز صریح شما تأیید شد.');
+                        }}
+                      >
+                        تأیید
+                      </button>
+                      <button
+                        className="btn btn-xs btn-danger"
+                        onClick={async () => {
+                          await apiJson(`/api/finance/approvals/${ap.id}/decide`, {
+                            method: 'POST',
+                            body: JSON.stringify({ decision: 'reject' }),
+                          });
+                          await load();
+                        }}
+                      >
+                        رد
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 0B. Debt Avalanche vs Snowball, Multi-Asset Research, Real Inflation Scenarios, Tax & Education */}
+      {subTab === 'wealth_tax_debt' && data.intelligence && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.95rem' }}>
+          {/* Debt Avalanche vs Snowball + Portfolio Rebalancing */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '0.9rem' }}>
+            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+              <h3 style={{ margin: 0, fontSize: '0.94rem' }}>📉 مقایسه ریاضی تسویه بهمنی (Avalanche) و گلوله برفی (Snowball)</h3>
+              <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                <span style={{ fontSize: '0.76rem' }}>پرداخت مازاد ماهانه (تومان):</span>
+                <input className="input ltr-code" style={{ width: '140px' }} value={extraDebtPay} onChange={(e) => setExtraDebtPay(e.target.value)} />
+                <button
+                  className="btn btn-xs btn-primary"
+                  onClick={async () => {
+                    const r = await apiJson<any>('/api/finance/debt-strategies', {
+                      method: 'POST',
+                      body: JSON.stringify({ extra_monthly_payment_irt: Number(extraDebtPay) }),
+                    });
+                    setDebtRes(r);
+                  }}
+                >
+                  مقایسه
+                </button>
+              </div>
+              {debtRes && (
+                <div className="card-elevated" style={{ fontSize: '0.77rem', lineHeight: 1.65 }}>
+                  <div>• <strong>روش بهمن (Avalanche):</strong> {debtRes.avalanche.months} ماه تا بی‌بدهی • کل بهره: {fmtToman(debtRes.avalanche.total_interest_irt)}</div>
+                  <div>• <strong>روش گلوله برفی (Snowball):</strong> {debtRes.snowball.months} ماه • کل بهره: {fmtToman(debtRes.snowball.total_interest_irt)}</div>
+                  <div style={{ color: 'var(--success)', fontWeight: 700, marginTop: '0.2rem' }}>{debtRes.recommendation}</div>
+                </div>
+              )}
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 95px 65px 65px auto', gap: '0.35rem' }}>
+                <input className="input" placeholder="عنوان وام" value={liabTitle} onChange={(e) => setLiabTitle(e.target.value)} />
+                <input className="input ltr-code" placeholder="مانده" value={liabPrin} onChange={(e) => setLiabPrin(e.target.value)} />
+                <input className="input ltr-code" placeholder="سود%" value={liabApr} onChange={(e) => setLiabApr(e.target.value)} />
+                <input className="input ltr-code" placeholder="ماه" value={liabMonths} onChange={(e) => setLiabMonths(e.target.value)} />
+                <button
+                  className="btn btn-xs btn-emerald"
+                  onClick={async () => {
+                    if (!liabTitle || !liabPrin) return;
+                    await apiJson('/api/finance/liabilities', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        title: liabTitle,
+                        lender: liabLender,
+                        principal_balance_irt: Number(liabPrin),
+                        annual_interest_rate_pct: Number(liabApr),
+                        remaining_months: Number(liabMonths),
+                      }),
+                    });
+                    setLiabTitle('');
+                    setLiabPrin('');
+                    await load();
+                  }}
+                >
+                  + وام
+                </button>
+              </div>
+            </div>
+
+            {/* Best / Base / Worst Inflation-Adjusted Purchasing Power Scenarios */}
+            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+              <h3 style={{ margin: 0, fontSize: '0.94rem' }}>🔭 شبیه‌سازی قدرت خرید واقعی با کسر تورم (Best / Base / Worst)</h3>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{scenRes?.simulation_vs_prediction_notice}</div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.4rem' }}>
+                <input className="input ltr-code" placeholder="پس‌انداز ماهانه" value={scenSaving} onChange={(e) => setScenSaving(e.target.value)} />
+                <input className="input ltr-code" placeholder="افق (سال)" value={scenYears} onChange={(e) => setScenYears(e.target.value)} />
+                <input className="input ltr-code" placeholder="تورم سالانه %" value={scenInf} onChange={(e) => setScenInf(e.target.value)} />
+              </div>
+              <button
+                className="btn btn-primary"
+                onClick={async () => {
+                  const r = await apiJson<any>('/api/finance/scenarios', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      monthly_saving_irt: Number(scenSaving),
+                      monthly_expense_today_irt: Number(scenExp),
+                      years: Number(scenYears),
+                      inflation_pct: Number(scenInf),
+                      base_nominal_return_pct: Number(scenNom),
+                    }),
+                  });
+                  setScenRes(r);
+                }}
+              >
+                اجرای شبیه‌سازی ۳ سناریوی تورمی
+              </button>
+              {scenRes?.scenarios &&
+                (['worst_case', 'base_case', 'best_case'] as const).map((k) => {
+                  const sc = scenRes.scenarios[k];
+                  return (
+                    <div key={k} className="card-elevated" style={{ fontSize: '0.75rem' }}>
+                      <div style={{ fontWeight: 700 }}>{sc.label} (بازده حقیقی: {sc.real_annual_return_pct}%)</div>
+                      <div>
+                        قدرت خرید واقعی به پول امروز: <strong style={{ color: 'var(--success)' }}>{fmtToman(sc.future_real_purchasing_power_irt)}</strong> • پوشش FIRE: {sc.fire_readiness_pct}%
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+
+          {/* Tax & Insurance + Multi-Asset Research + Financial Education */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: '0.9rem' }}>
+            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+              <h3 style={{ margin: 0, fontSize: '0.93rem' }}>🧾 هوش مالیاتی و پوشش بیمه‌ای (حوزه مقرراتی: {data.intelligence.profile.jurisdiction})</h3>
+              <div style={{ fontSize: '0.72rem', color: 'var(--warning)' }}>{data.intelligence.tax_and_insurance.legal_disclaimer}</div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '0.4rem' }}>
+                <input className="input ltr-code" placeholder="درآمد ناخالص سالانه" value={taxGross} onChange={(e) => setTaxGross(e.target.value)} />
+                <input className="input ltr-code" placeholder="هزینه‌های قابل‌قبول" value={taxDed} onChange={(e) => setTaxDed(e.target.value)} />
+                <button
+                  className="btn btn-xs btn-primary"
+                  onClick={async () => {
+                    await apiJson('/api/finance/tax', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        gross_amount_irt: Number(taxGross),
+                        deductible_amount_irt: Number(taxDed),
+                      }),
+                    });
+                    await load();
+                    onNotify('برآورد اولیه مالیاتی در پرونده ثبت شد.');
+                  }}
+                >
+                  برآورد مالیات
+                </button>
+              </div>
+              {(data.intelligence.tax_and_insurance.tax_records || []).slice(0, 3).map((tr: any) => (
+                <div key={tr.id} className="card-elevated" style={{ fontSize: '0.75rem' }}>
+                  سال {tr.tax_year}: ناخالص {fmtToman(tr.gross_amount_irt)} ← برآورد مالیات: <strong>{fmtToman(tr.estimated_tax_irt)}</strong>
+                </div>
+              ))}
+            </div>
+
+            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+              <h3 style={{ margin: 0, fontSize: '0.93rem' }}>🎓 آکادمی سواد مالی و پژوهش دارایی‌ها (۱۰ شاخص ریسک و بازده)</h3>
+              {(data.intelligence.education_modules || []).map((ed: any) => {
+                const done = (data.intelligence.profile.completed_education_ids || []).includes(ed.id);
+                return (
+                  <div key={ed.id} className="card-elevated" style={{ fontSize: '0.75rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <strong>{ed.title}</strong>
+                      <button
+                        className={`btn btn-xs ${done ? 'btn-emerald' : ''}`}
+                        onClick={async () => {
+                          await apiJson(`/api/finance/education/${ed.id}/complete`, { method: 'POST' });
+                          await load();
+                        }}
+                      >
+                        {done ? '✓ تکمیل شد' : 'ثبت یادگیری'}
+                      </button>
+                    </div>
+                    <div style={{ color: 'var(--text-secondary)', marginTop: '0.2rem' }}>{ed.concept}</div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 1. Multi-Currency Wallets + Full Ledger */}
       {subTab === 'ledger' && (

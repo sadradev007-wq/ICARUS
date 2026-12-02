@@ -566,4 +566,74 @@ def test_12_pillar_personal_human_health_intelligence_system():
         assert any("لووتیروکسین" in ix["medication"] and len(ix["triggered_in_today_meals"]) >= 1 for ix in interactions)
 
 
+def test_12_agent_universal_financial_intelligence_system():
+    with tempfile.TemporaryDirectory() as tmp:
+        app = _make_test_app(tmp)
+        client = TestClient(app)
+
+        # 1. Liabilities + Debt Avalanche vs Snowball Mathematical Comparison
+        client.post(
+            "/api/finance/liabilities",
+            json={"title": "وام اضطراری نرخ بالا", "lender": "پلتفرم اعتباری", "principal_balance_irt": 90_000_000, "annual_interest_rate_pct": 36.0, "remaining_months": 24},
+        )
+        client.post(
+            "/api/finance/liabilities",
+            json={"title": "وام کوچک نرخ پایین", "lender": "صندوق قرض‌الحسنه", "principal_balance_irt": 12_000_000, "annual_interest_rate_pct": 4.0, "remaining_months": 18},
+        )
+        debt_cmp = client.post("/api/finance/debt-strategies", json={"extra_monthly_payment_irt": 4_000_000}).json()
+        assert debt_cmp["avalanche"]["total_interest_irt"] <= debt_cmp["snowball"]["total_interest_irt"]
+        assert debt_cmp["interest_saved_by_avalanche_irt"] >= 0
+
+        # 2. Best / Base / Worst Inflation-Adjusted Real Purchasing Power Scenarios (Fisher Equation)
+        scen = client.post(
+            "/api/finance/scenarios",
+            json={"monthly_saving_irt": 25_000_000, "monthly_expense_today_irt": 35_000_000, "years": 10, "inflation_pct": 32.0, "base_nominal_return_pct": 39.0},
+        ).json()
+        assert scen["scenarios"]["best_case"]["future_real_purchasing_power_irt"] > scen["scenarios"]["base_case"]["future_real_purchasing_power_irt"]
+        assert scen["scenarios"]["base_case"]["future_real_purchasing_power_irt"] > scen["scenarios"]["worst_case"]["future_real_purchasing_power_irt"]
+
+        # 3. Tax & Insurance Organizers with Non-Legal-Advice Guardrail
+        tax = client.post(
+            "/api/finance/tax",
+            json={"tax_year": "1405", "jurisdiction": "IR", "gross_amount_irt": 900_000_000, "deductible_amount_irt": 150_000_000, "exempt_amount_irt": 240_000_000},
+        ).json()
+        assert tax["estimated_tax_irt"] > 0
+        ins = client.post(
+            "/api/finance/insurance",
+            json={"policy_type": "health", "provider": "بیمه البرز", "coverage_amount_irt": 600_000_000, "annual_premium_irt": 15_000_000},
+        ).json()
+        assert ins["coverage_amount_irt"] == 600_000_000
+
+        # 4. Fraud, Scam, Ponzi & Phishing Detector
+        scam = client.post(
+            "/api/finance/fraud-check",
+            json={"offer_text": "سود تضمینی ماهانه ۱۵ درصد دلاری بدون ریسک + نصب فایل APK ابلاغیه و ارسال ۱۲ کلمه seed phrase"},
+        ).json()
+        assert scam["risk_level"] == "critical" and scam["risk_score"] >= 80 and len(scam["red_flags"]) >= 2
+
+        # 5. Mandatory Explicit User Authorization Gate (Pending -> Approved)
+        prop = client.post(
+            "/api/finance/approvals",
+            json={"action_type": "rebalance_portfolio", "summary": "بازتوازن ۱۵٪ به صندوق طلا", "payload": {"bucket": "gold"}},
+        ).json()
+        assert prop["status"] == "pending_approval"
+        decided = client.post(f"/api/finance/approvals/{prop['id']}/decide", json={"decision": "approve"}).json()
+        assert decided["status"] == "approved_executed"
+
+        # 6. Financial Literacy Progress & Longitudinal Backup Export
+        edu = client.post("/api/finance/education/edu-fraud-ponzi/complete").json()
+        assert "edu-fraud-ponzi" in edu["completed_education_ids"]
+        bkp = client.get("/api/finance/backup.json").json()
+        assert "intelligence" in bkp["dashboard"]
+        assert len(bkp["dashboard"]["intelligence"]["risk_and_stress"]["stress_tests"]) == 4
+
+        # 7. 12-Agent Financial Intelligence Orchestrator (API + /finance-council Slash Command)
+        council = client.post("/api/finance/council", json={"query": "پیشنهاد سود تضمینی ماهانه ۱۰ درصد دلاری"}).json()
+        assert len(council["agents"]) == 11  # Agents B through L coordinated by Orchestrator A = 12 agents total
+        assert council["fraud_check"]["risk_level"] == "critical"
+
+        slash_fc = client.post("/api/chat/send", json={"message": "/finance-council بررسی ریسک تورم و بدهی"}).json()
+        assert "شورای ۱۲عاملی هوش مالی" in slash_fc["assistant_message"]["content"]
+
+
 

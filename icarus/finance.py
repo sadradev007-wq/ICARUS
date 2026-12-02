@@ -9,6 +9,7 @@ from typing import Any, Optional
 
 from .config import IcarusSettings, utc_now_iso
 from .db import IcarusDB
+from .finance_intelligence import UniversalFinancialIntelligenceEngine
 from .jalali import describe_date, parse_persian_natural_date
 from .policy import CapabilityPolicyEngine, PolicyTier
 from .tasks import UnifiedTaskAndDagEngine
@@ -46,6 +47,7 @@ class PersonalFinanceAndWealthEngine:
         self.policy = policy
         self.tasks = tasks
         self._ensure_fx_rates()
+        self.intelligence = UniversalFinancialIntelligenceEngine(db, settings, policy, tasks, self)
 
     def _ensure_fx_rates(self) -> dict[str, float]:
         default_rates = {
@@ -75,6 +77,7 @@ class PersonalFinanceAndWealthEngine:
 
     def seed_demo_if_empty(self) -> None:
         if self.db.query_one("SELECT id FROM finance_accounts LIMIT 1"):
+            self.intelligence.seed_extended_demo_if_empty()
             return
         today = datetime.now(timezone.utc).date()
         now = utc_now_iso()
@@ -170,6 +173,7 @@ class PersonalFinanceAndWealthEngine:
 
         self.create_goal("تکمیل صندوق ذخیره اضطراری ۶ ماهه", 240_000_000, current_amount_irt=145_000_000, target_date=(today + timedelta(days=120)).isoformat())
         self.create_goal("ارتقای ورک‌استیشن محلی هوش مصنوعی (GPU)", 95_000_000, current_amount_irt=38_000_000, target_date=(today + timedelta(days=75)).isoformat())
+        self.intelligence.seed_extended_demo_if_empty()
 
     # ---------------- Accounts & Wallets ----------------
 
@@ -499,7 +503,7 @@ class PersonalFinanceAndWealthEngine:
             )
         return buf.getvalue()
 
-    def get_dashboard(self) -> dict[str, Any]:
+    def get_base_snapshot(self) -> dict[str, Any]:
         rates = self._ensure_fx_rates()
         today = datetime.now(timezone.utc).date()
         month_start_iso = (today - timedelta(days=30)).isoformat()
@@ -676,6 +680,11 @@ class PersonalFinanceAndWealthEngine:
             "goals": enriched_goals,
             "cfo_alerts": cfo_alerts,
         }
+
+    def get_dashboard(self) -> dict[str, Any]:
+        base = self.get_base_snapshot()
+        base["intelligence"] = self.intelligence.get_full_intelligence_payload()
+        return base
 
     # ---------------- Multi-Currency Account Transfer & Wealth/Loan Calculators ----------------
 

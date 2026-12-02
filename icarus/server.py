@@ -533,6 +533,65 @@ class FinanceSimReq(BaseModel):
     loan_months: int = 36
 
 
+class FinanceCouncilReq(BaseModel):
+    query: str = ""
+
+
+class FinanceLiabilityReq(BaseModel):
+    title: str
+    lender: str = ""
+    principal_balance_irt: float
+    annual_interest_rate_pct: float = 23.0
+    minimum_payment_irt: float = 0.0
+    remaining_months: int = 24
+    due_day: int = 5
+
+
+class FinanceDebtStrategyReq(BaseModel):
+    extra_monthly_payment_irt: float = 3_000_000
+
+
+class FinanceTaxRecordReq(BaseModel):
+    tax_year: str = "1405"
+    jurisdiction: str = "IR"
+    income_category: str = "freelance_software_engineering"
+    gross_amount_irt: float
+    deductible_amount_irt: float = 0.0
+    exempt_amount_irt: float = 240_000_000.0
+    notes: str = ""
+
+
+class FinanceInsuranceReq(BaseModel):
+    policy_type: str = "health_supplementary"
+    provider: str
+    coverage_amount_irt: float
+    annual_premium_irt: float
+    renewal_date: str = ""
+    notes: str = ""
+
+
+class FinanceWealthScenariosReq(BaseModel):
+    monthly_saving_irt: float = 20_000_000
+    monthly_expense_today_irt: float = 35_000_000
+    years: int = 10
+    inflation_pct: float = 32.0
+    base_nominal_return_pct: float = 38.0
+
+
+class FinanceFraudCheckReq(BaseModel):
+    offer_text: str
+
+
+class FinanceApprovalProposeReq(BaseModel):
+    action_type: str = "rebalance_portfolio"
+    summary: str
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class FinanceApprovalDecideReq(BaseModel):
+    decision: str = "approve"
+
+
 class HealthHabitToggleReq(BaseModel):
     habit_id: str
 
@@ -1567,6 +1626,94 @@ def create_app(settings: Optional[IcarusSettings] = None, *, seed_demo: bool = T
             media_type="text/csv; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="icarus-finance-ledger.csv"'},
         )
+
+    @app.post("/api/finance/profile")
+    async def update_finance_intelligence_profile(patch: dict[str, Any]) -> dict[str, Any]:
+        return kernel.finance.intelligence.update_financial_profile(patch)
+
+    @app.post("/api/finance/council")
+    async def run_finance_intelligence_council(req: FinanceCouncilReq) -> dict[str, Any]:
+        return kernel.finance.intelligence.run_financial_intelligence_council(req.query)
+
+    @app.post("/api/finance/liabilities")
+    async def add_finance_liability(req: FinanceLiabilityReq) -> dict[str, Any]:
+        return kernel.finance.intelligence.add_liability(
+            title=req.title,
+            lender=req.lender,
+            principal_balance_irt=req.principal_balance_irt,
+            annual_interest_rate_pct=req.annual_interest_rate_pct,
+            minimum_payment_irt=req.minimum_payment_irt,
+            remaining_months=req.remaining_months,
+            due_day=req.due_day,
+        )
+
+    @app.post("/api/finance/debt-strategies")
+    async def compare_finance_debt_strategies(req: FinanceDebtStrategyReq) -> dict[str, Any]:
+        return kernel.finance.intelligence.compare_debt_strategies(req.extra_monthly_payment_irt)
+
+    @app.post("/api/finance/tax")
+    async def add_finance_tax_record(req: FinanceTaxRecordReq) -> dict[str, Any]:
+        return kernel.finance.intelligence.add_tax_record(
+            tax_year=req.tax_year,
+            jurisdiction=req.jurisdiction,
+            income_category=req.income_category,
+            gross_amount_irt=req.gross_amount_irt,
+            deductible_amount_irt=req.deductible_amount_irt,
+            exempt_amount_irt=req.exempt_amount_irt,
+            notes=req.notes,
+        )
+
+    @app.post("/api/finance/insurance")
+    async def add_finance_insurance_policy(req: FinanceInsuranceReq) -> dict[str, Any]:
+        return kernel.finance.intelligence.add_insurance_policy(
+            policy_type=req.policy_type,
+            provider=req.provider,
+            coverage_amount_irt=req.coverage_amount_irt,
+            annual_premium_irt=req.annual_premium_irt,
+            renewal_date=req.renewal_date,
+            notes=req.notes,
+        )
+
+    @app.post("/api/finance/scenarios")
+    async def simulate_finance_multi_scenarios(req: FinanceWealthScenariosReq) -> dict[str, Any]:
+        snap = kernel.finance.get_base_snapshot()
+        return kernel.finance.intelligence.simulate_multi_scenario_wealth(
+            starting_net_worth_irt=snap["summary"]["net_worth_irt"],
+            monthly_saving_irt=req.monthly_saving_irt,
+            monthly_expense_today_irt=req.monthly_expense_today_irt,
+            years=req.years,
+            inflation_pct=req.inflation_pct,
+            base_nominal_return_pct=req.base_nominal_return_pct,
+        )
+
+    @app.post("/api/finance/fraud-check")
+    async def check_finance_fraud_or_scam(req: FinanceFraudCheckReq) -> dict[str, Any]:
+        return kernel.finance.intelligence.evaluate_scam_or_offer(req.offer_text)
+
+    @app.post("/api/finance/approvals")
+    async def propose_finance_sensitive_action(req: FinanceApprovalProposeReq) -> dict[str, Any]:
+        return kernel.finance.intelligence.propose_sensitive_action(req.action_type, req.summary, req.payload)
+
+    @app.post("/api/finance/approvals/{approval_id}/decide")
+    async def decide_finance_sensitive_action(approval_id: str, req: FinanceApprovalDecideReq) -> dict[str, Any]:
+        try:
+            return kernel.finance.intelligence.decide_sensitive_action(approval_id, req.decision)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+
+    @app.post("/api/finance/education/{module_id}/complete")
+    async def complete_finance_education_module(module_id: str) -> dict[str, Any]:
+        prof = kernel.finance.intelligence._ensure_financial_profile()
+        done = list(dict.fromkeys([*(prof.get("completed_education_ids") or []), module_id]))
+        return kernel.finance.intelligence.update_financial_profile({"completed_education_ids": done})
+
+    @app.get("/api/finance/backup.json")
+    async def export_finance_longitudinal_backup() -> dict[str, Any]:
+        return {
+            "exported_at": utc_now_iso(),
+            "privacy_notice": "Local-first encrypted-ready longitudinal financial export (never includes banking credentials/OTPs).",
+            "dashboard": kernel.finance.get_dashboard(),
+        }
 
     # ---------------- Live WebSocket Event Stream ----------------
 

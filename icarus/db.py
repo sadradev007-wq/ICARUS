@@ -506,6 +506,55 @@ CREATE TABLE IF NOT EXISTS finance_goals (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS finance_liabilities (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    lender TEXT NOT NULL DEFAULT '',
+    principal_balance_irt REAL NOT NULL,
+    annual_interest_rate_pct REAL NOT NULL DEFAULT 23.0,
+    minimum_payment_irt REAL NOT NULL DEFAULT 0,
+    remaining_months INTEGER NOT NULL DEFAULT 24,
+    due_day INTEGER NOT NULL DEFAULT 5,
+    source TEXT NOT NULL DEFAULT 'user_entered',
+    data_confidence TEXT NOT NULL DEFAULT 'verified_ledger',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS finance_insurance_policies (
+    id TEXT PRIMARY KEY,
+    policy_type TEXT NOT NULL DEFAULT 'health',
+    provider TEXT NOT NULL DEFAULT '',
+    coverage_amount_irt REAL NOT NULL DEFAULT 0,
+    annual_premium_irt REAL NOT NULL DEFAULT 0,
+    renewal_date TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS finance_tax_records (
+    id TEXT PRIMARY KEY,
+    tax_year TEXT NOT NULL DEFAULT '1405',
+    jurisdiction TEXT NOT NULL DEFAULT 'IR',
+    income_category TEXT NOT NULL DEFAULT 'freelance_tech',
+    gross_amount_irt REAL NOT NULL DEFAULT 0,
+    deductible_amount_irt REAL NOT NULL DEFAULT 0,
+    exempt_amount_irt REAL NOT NULL DEFAULT 0,
+    estimated_tax_irt REAL NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'draft_estimate',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS finance_action_approvals (
+    id TEXT PRIMARY KEY,
+    action_type TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'pending_approval',
+    created_at TEXT NOT NULL,
+    decided_at TEXT
+);
 """
 
 

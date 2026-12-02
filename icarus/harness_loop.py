@@ -72,6 +72,11 @@ SLASH_COMMANDS_CATALOG = [
         "title_fa": "گزارش مدیر مالی شخصی (CFO) و خالص ثروت",
         "desc": "وضعیت دارایی‌ها، نرخ پس‌انداز، سقف بودجه‌ها، اقساط نزدیک و ثبت سریع تراکنش",
     },
+    {
+        "cmd": "/finance-council",
+        "title_fa": "شورای ۱۲ عامل تخصصی هوش مالی و ضدکلاهبرداری",
+        "desc": "هماهنگی ۱۲ ایجنت تخصصی (سبد دارایی، ریسک، استرس‌تست، بدهی بهمنی، مالیات، بازده حقیقی و امنیت)",
+    },
 ]
 
 
@@ -468,6 +473,23 @@ class ClaudeCodexHermesHarness:
                     f"- درآمد ۳۰ روز اخیر: **{s['month_income_irt']:,.0f}** | هزینه: **{s['month_expense_irt']:,.0f}** | نرخ پس‌انداز: **{s['savings_rate_pct']}٪**\n"
                     f"- باند ذخیره اضطراری (Runway): **{s['runway_months']} ماه**\n\n"
                     f"**نکات کلیدی مشاور مالی:**\n{alerts_md}"
+                ),
+            }
+
+        if cmd == "/finance-council" and self.finance is not None:
+            council = self.finance.intelligence.run_financial_intelligence_council(arg)
+            agents_md = "\n".join(
+                f"- **[{a['code']}] {a['name']}**: {a['summary']}\n  ← *اقدام:* {a['action']}"
+                for a in council["agents"]
+            )
+            return {
+                "handled": True,
+                "command": "/finance-council",
+                "reply": (
+                    f"### 🏦 شورای ۱۲عاملی هوش مالی (`Financial Intelligence Orchestrator`)\n"
+                    f"**حکم تلفیقی سرپرست هوش مالی:** {council['orchestrator_verdict']}\n\n"
+                    f"{agents_md}\n\n"
+                    f"> *استاندارد اخلاقی و علمی: هیچ سرمایه‌گذاری‌ای دارای سود تضمین‌شده نیست؛ تصمیم‌های کلان مالیاتی/حقوقی نیازمند تأیید متخصص رسمی هستند.*"
                 ),
             }
 
