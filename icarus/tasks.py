@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 
-from .config import IcarusSettings, utc_now_iso
+from .config import IcarusSettings, redact_secrets, utc_now_iso
 from .db import IcarusDB
 from .jalali import describe_date, parse_persian_natural_date
 from .memory import MindMemoryEngine
@@ -191,6 +192,119 @@ class UnifiedTaskAndDagEngine:
 
         self.db.export_snapshots()
         return self.get_task(task_id) or {}
+
+    def record_execution_event(
+        self,
+        *,
+        task_id: str,
+        event_id: str,
+        run_id: str,
+        run_status: str,
+        proposed_status: str,
+        summary: str,
+        created_at: str,
+    ) -> dict[str, Any]:
+        """Store an immutable, idempotent Harness suggestion without changing the task."""
+        if not isinstance(task_id, str) or not 3 <= len(task_id) <= 128:
+            raise ValueError("task_id must contain 3 to 128 characters")
+        if not isinstance(event_id, str) or re.fullmatch(r"E-[a-f0-9]{32}", event_id) is None:
+            raise ValueError("event_id must be E- followed by 32 lowercase hexadecimal characters")
+        if not isinstance(run_id, str) or re.fullmatch(r"[a-f0-9]{32}", run_id) is None:
+            raise ValueError("run_id must be 32 lowercase hexadecimal characters")
+        if run_status not in {"completed", "step_limit"}:
+            raise ValueError("run_status must be completed or step_limit")
+        expected_status = "completed" if run_status == "completed" else "in_progress"
+        if proposed_status != expected_status:
+            raise ValueError("proposed_status does not match run_status")
+        if not isinstance(summary, str) or len(summary) > 1000:
+            raise ValueError("summary must be text of at most 1000 characters")
+
+        try:
+            parsed_created_at = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise ValueError("created_at must be an ISO-8601 timestamp") from exc
+        if parsed_created_at.tzinfo is None or parsed_created_at.utcoffset() is None:
+            raise ValueError("created_at must include a timezone")
+        normalized_created_at = (
+            parsed_created_at.astimezone(timezone.utc)
+            .replace(microsecond=0)
+            .isoformat()
+            .replace("+00:00", "Z")
+        )
+
+        # A retry after a lost HTTP response must not create a second suggestion.
+        existing_run = self.db.query_one("SELECT * FROM execution_events WHERE run_id = ?", (run_id,))
+        if existing_run:
+            if (
+                existing_run["task_id"] != task_id
+                or existing_run["run_status"] != run_status
+                or existing_run["proposed_status"] != proposed_status
+            ):
+                raise ValueError("run_id is already associated with a different task or result")
+            return {
+                "event_id": existing_run["event_id"],
+                "run_id": run_id,
+                "state": existing_run["state"],
+                "created": False,
+                "duplicate": True,
+            }
+
+        existing_event = self.db.query_one("SELECT * FROM execution_events WHERE event_id = ?", (event_id,))
+        if existing_event:
+            raise ValueError("event_id is already associated with another execution event")
+
+        task = self.db.query_one("SELECT id, status FROM tasks WHERE id = ?", (task_id,))
+        if not task:
+            raise KeyError(f"Task not found: {task_id}")
+        if task["status"] not in ACTIVE_STATUSES:
+            raise ValueError("Only active tasks can receive execution suggestions")
+
+        safe_summary = redact_secrets(summary)[:1000]
+        cursor = self.db.execute(
+            """
+            INSERT INTO execution_events
+                (event_id, task_id, run_id, run_status, proposed_status, summary, state, created_at)
+            SELECT ?, ?, ?, ?, ?, ?, 'pending', ?
+            WHERE NOT EXISTS (
+                SELECT 1 FROM execution_events WHERE run_id = ? OR event_id = ?
+            )
+            """,
+            (
+                event_id,
+                task_id,
+                run_id,
+                run_status,
+                proposed_status,
+                safe_summary,
+                normalized_created_at,
+                run_id,
+                event_id,
+            ),
+        )
+        if cursor.rowcount == 1:
+            return {
+                "event_id": event_id,
+                "run_id": run_id,
+                "state": "pending",
+                "created": True,
+                "duplicate": False,
+            }
+
+        # The single INSERT...SELECT is atomic; re-read the winner of a concurrent retry.
+        existing_run = self.db.query_one("SELECT * FROM execution_events WHERE run_id = ?", (run_id,))
+        if existing_run and existing_run["task_id"] == task_id:
+            if (
+                existing_run["run_status"] == run_status
+                and existing_run["proposed_status"] == proposed_status
+            ):
+                return {
+                    "event_id": existing_run["event_id"],
+                    "run_id": run_id,
+                    "state": existing_run["state"],
+                    "created": False,
+                    "duplicate": True,
+                }
+        raise ValueError("event_id or run_id is already in use")
 
     def suggest_next_action(self) -> Optional[dict[str, Any]]:
         active = [t for t in self.list_tasks(include_completed=False) if t["status"] in ("in_progress", "next", "inbox")]

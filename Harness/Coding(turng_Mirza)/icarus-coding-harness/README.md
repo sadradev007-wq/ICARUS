@@ -244,3 +244,28 @@ event file: the v3 Task Companion keeps pending execution events in SQLite, and
 the native ingestion/decision endpoint for Coding Harness feedback is not yet
 implemented. The CLI reports this limitation instead of writing an orphaned
 event. The Coding Harness runtime kill switch remains closed by default.
+
+
+## Authenticated ingestion into the unified ICARUS Task Engine
+
+The unified Agent OS accepts the existing
+`icarus.execution-event.v1` envelope at
+`POST /api/tasks/{task_id}/execution-events`. The request must include the
+same `task_id` as the path, a stable `run_id`, a unique `event_id`, a
+timezone-aware `created_at`, and a status pair consistent with the run.
+
+Enable this passive endpoint on the ICARUS server by setting
+`ICARUS_HARNESS_EVENT_TOKEN` to a random secret of at least 32 characters.
+Send it as an `Authorization: Bearer ...` header. If the variable is missing
+or too short, ingestion fails closed with HTTP 503; a missing or incorrect
+token receives HTTP 401. The token is read from the environment for each
+request and is never stored in the database or included in responses.
+
+Accepted events are redacted and stored as pending suggestions in SQLite.
+Retries with the same `run_id` and task are idempotent; reusing a run ID for
+another task or result is rejected. The endpoint never changes task status,
+runs an agent, or writes a task-run JSON file. Pending suggestions appear in
+`GET /api/v2/tasks` and still require a separate explicit Task Companion
+approval. The Coding Harness CLI does not submit to this endpoint yet; its
+legacy file-backed feedback path remains available only for
+`icarus.tasks.v1` stores.
