@@ -109,3 +109,28 @@ Task Companion exposes this through `GET /api/v2/semantic-health` and
 keeps `GET /api/v1/semantic-health` unchanged. The cache inspection does not
 write to `.icarus/context-index.json` and does not create a task-run record.
 A structurally valid cache is not proof of semantic retrieval quality.
+
+## Unified Task Companion v3 snapshot bridge
+
+The Coding Harness task bridge accepts exported read-only snapshots from
+`GET /api/v1/tasks` and `GET /api/v2/tasks` in addition to the legacy
+`icarus.tasks.v1` file. Save a snapshot locally, then pass it with
+`icarus-harness run --task-store PATH --task-id ID`. The bridge validates the
+versioned envelope and active task fields before constructing the bounded
+prompt. The snapshot is never modified.
+
+The unified ICARUS Agent OS now accepts the same
+`icarus.execution-event.v1` envelope at
+`POST /api/tasks/{task_id}/execution-events`. The endpoint requires the
+server-side `ICARUS_HARNESS_EVENT_TOKEN` (at least 32 characters), validates
+the task/run correlation, redacts the bounded summary, and stores an immutable
+pending suggestion in SQLite. Repeated submissions for the same `run_id` and
+task are idempotent. The event is exposed through `GET /api/v2/tasks`; it
+does not change task status and still requires explicit user approval.
+
+The Coding Harness CLI does not submit to this native endpoint yet. For
+read-only API snapshots it continues to skip the legacy file writer and
+reports the remaining client-side limitation; it never creates an orphan
+`.events` directory or treats an API snapshot as writable. The endpoint
+does not call AgentRuntime or TaskDatasetWriter and does not create a file
+under `Train Data/tasks/`.

@@ -5,7 +5,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from icarus_harness import task_bridge
-from icarus_harness.task_bridge import load_task_prompt, write_execution_event
+from icarus_harness.task_bridge import (
+    load_task_prompt,
+    supports_file_execution_feedback,
+    write_execution_event,
+)
 
 
 class TaskBridgeTests(unittest.TestCase):
@@ -26,6 +30,7 @@ class TaskBridgeTests(unittest.TestCase):
         before = self.path.read_text(encoding="utf-8")
         prompt = load_task_prompt(self.path, "T-abc123")
         self.assertIn("Connect task systems", prompt)
+        self.assertTrue(supports_file_execution_feedback(self.path))
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
 
     def test_rejects_completed_tasks(self):
@@ -131,6 +136,58 @@ class TaskBridgeTests(unittest.TestCase):
         self.assertLessEqual(len(event["summary"]), 1000)
         self.assertNotIn("password=x", event["summary"])
 
+    def _api_snapshot(self, schema):
+        task = dict(self.data["tasks"][0])
+        task.update({
+            "project_id": None,
+            "parent_id": None,
+            "tags": [],
+            "created_at": "2026-12-01T07:00:00Z",
+            "updated_at": "2026-12-01T07:00:00Z",
+        })
+        return {
+            "schema": schema,
+            "generated_at": "2026-12-01T07:00:00Z",
+            "tasks": [task],
+            "pending_execution_events": [],
+            "counts": {
+                "active_tasks": 1,
+                "critical_or_high_tasks": 1,
+                "pending_execution_events": 0,
+            },
+        }
+
+    def test_loads_unified_task_api_v1_snapshot_read_only(self):
+        self.path.write_text(json.dumps(self._api_snapshot("icarus.task-api.v1")), encoding="utf-8")
+        prompt = load_task_prompt(self.path, "T-abc123")
+        self.assertIn("Connect task systems", prompt)
+        self.assertFalse(supports_file_execution_feedback(self.path))
+
+    def test_loads_unified_task_api_v2_snapshot_read_only(self):
+        self.path.write_text(json.dumps(self._api_snapshot("icarus.task-api.v2")), encoding="utf-8")
+        prompt = load_task_prompt(self.path, "T-abc123")
+        self.assertIn("Priority: high", prompt)
+        self.assertFalse(supports_file_execution_feedback(self.path))
+
+    def test_rejects_unified_snapshot_missing_required_envelope(self):
+        snapshot = self._api_snapshot("icarus.task-api.v2")
+        del snapshot["pending_execution_events"]
+        self.path.write_text(json.dumps(snapshot), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "API snapshot"):
+            load_task_prompt(self.path, "T-abc123")
+
+    def test_unified_snapshot_cannot_receive_legacy_feedback_file(self):
+        self.path.write_text(json.dumps(self._api_snapshot("icarus.task-api.v2")), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "read-only"):
+            write_execution_event(self.path, "T-abc123", "completed", "No orphan event")
+        self.assertFalse(Path(str(self.path) + ".events").exists())
+
+    def test_feedback_rechecks_full_legacy_task_fields(self):
+        self.data["tasks"][0]["title"] = ""
+        self.path.write_text(json.dumps(self.data), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "no valid title"):
+            write_execution_event(self.path, "T-abc123", "completed", "Invalid source")
+        self.assertFalse(Path(str(self.path) + ".events").exists())
 
 if __name__ == "__main__":
     unittest.main()

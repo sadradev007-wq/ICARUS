@@ -1,17 +1,19 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import json
+import os
 import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .config import IcarusSettings, utc_now_iso
 from .connectors import ConnectorsAndDaemonHub
@@ -185,6 +187,30 @@ class TaskPatchReq(BaseModel):
     snooze_days: Optional[int] = None
 
 
+class HarnessExecutionEventReq(BaseModel):
+    """Authenticated, immutable result suggestion from the external Coding Harness."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    schema_: Literal["icarus.execution-event.v1"] = Field(alias="schema")
+    event_id: str = Field(pattern=r"^E-[a-f0-9]{32}$")
+    task_id: str = Field(min_length=3, max_length=128)
+    run_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    run_status: Literal["completed", "step_limit"]
+    proposed_status: Literal["completed", "in_progress"]
+    summary: str = Field(max_length=1000)
+    created_at: datetime
+
+    @model_validator(mode="after")
+    def validate_status_and_timestamp(self) -> "HarnessExecutionEventReq":
+        expected = "completed" if self.run_status == "completed" else "in_progress"
+        if self.proposed_status != expected:
+            raise ValueError("proposed_status does not match run_status")
+        if self.created_at.tzinfo is None or self.created_at.utcoffset() is None:
+            raise ValueError("created_at must include a timezone")
+        return self
+
+
 class DagCreateReq(BaseModel):
     title: str
     goal: str
@@ -314,6 +340,21 @@ class SkillCreateReq(BaseModel):
     category: str = "custom"
 
 
+def _require_harness_event_token(authorization: Optional[str]) -> None:
+    """Fail closed unless the caller presents the configured high-entropy bearer token."""
+    expected = os.environ.get("ICARUS_HARNESS_EVENT_TOKEN", "")
+    if len(expected) < 32:
+        raise HTTPException(status_code=503, detail="Harness event ingestion is not configured")
+    if not authorization:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    parts = authorization.split(None, 1)
+    if len(parts) != 2 or parts[0].lower() != "bearer":
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    supplied = parts[1].strip()
+    if not hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8")):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+
 def create_app(settings: Optional[IcarusSettings] = None, *, seed_demo: bool = True) -> FastAPI:
     kernel = IcarusKernel(settings=settings, seed_demo=seed_demo)
     app = FastAPI(
@@ -411,6 +452,36 @@ def create_app(settings: Optional[IcarusSettings] = None, *, seed_demo: bool = T
             return updated
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc))
+
+    @app.post("/api/tasks/{task_id}/execution-events", status_code=202)
+    async def ingest_harness_execution_event(
+        task_id: str,
+        req: HarnessExecutionEventReq,
+        authorization: Optional[str] = Header(default=None),
+    ) -> dict[str, Any]:
+        """Accept a pending result suggestion; never changes task status."""
+        _require_harness_event_token(authorization)
+        if req.task_id != task_id:
+            raise HTTPException(status_code=422, detail="Task ID in path and event body must match")
+        try:
+            event = kernel.tasks.record_execution_event(
+                task_id=task_id,
+                event_id=req.event_id,
+                run_id=req.run_id,
+                run_status=req.run_status,
+                proposed_status=req.proposed_status,
+                summary=req.summary,
+                created_at=utc_now_iso(),
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
+        if event["created"]:
+            await kernel.broadcast_event(
+                {"type": "execution_event_received", "task_id": task_id, "event_id": event["event_id"]}
+            )
+        return {"ok": True, **event}
 
     @app.post("/api/tasks/{task_id}/delegate")
     async def delegate_task_to_icarus(task_id: str) -> dict[str, Any]:
