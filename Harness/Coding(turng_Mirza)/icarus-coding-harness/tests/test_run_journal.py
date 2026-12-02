@@ -20,8 +20,7 @@ class RunJournalTests(unittest.TestCase):
             journal.record("tool_completed", 2, tool="write_file", outcome="ok")
 
             path = root / ".icarus" / "runs" / (("a" * 32) + ".jsonl")
-            lines = path.read_text(encoding="utf-8").splitlines()
-            records = [json.loads(line) for line in lines]
+            records = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
             self.assertEqual([item["sequence"] for item in records], [1, 2, 3])
             self.assertEqual(records[1]["tool"], "write_file")
             self.assertEqual(records[1]["event"], "tool_started")
@@ -39,15 +38,16 @@ class RunJournalTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 RunJournal(Path(temp), "../escape")
             journal = RunJournal(Path(temp), "b" * 32)
-            for args in (
-                ("not-an-event", 0),
-                ("run_started", True),
-                ("tool_started", 1),
-            ):
-                with self.subTest(args=args), self.assertRaises(ValueError):
-                    journal.record(*args, tool="../escape" if args[0] == "tool_started" else None)
-            with self.assertRaises(ValueError):
-                journal.record("run_started", outcome="secret-value")
+            invalid_calls = (
+                (("not-an-event", 0), {}),
+                (("run_started", True), {}),
+                (("tool_started", 1), {"tool": "../escape"}),
+                (("run_started", 0), {"outcome": []}),
+                (([], 0), {}),
+            )
+            for args, kwargs in invalid_calls:
+                with self.subTest(args=args, kwargs=kwargs), self.assertRaises(ValueError):
+                    journal.record(*args, **kwargs)
 
     def test_rejects_symlinked_run_file(self):
         if os.name != "posix":
@@ -90,6 +90,25 @@ class RunJournalTests(unittest.TestCase):
             runs.chmod(0o755)
             with self.assertRaises(RunJournalError):
                 RunJournal(root, "e" * 32).record("run_started")
+
+    def test_rejects_hardlinked_log_file(self):
+        if os.name != "posix":
+            self.skipTest("POSIX hard links are required")
+        with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryDirectory() as outside:
+            root = Path(temp)
+            runs = root / ".icarus" / "runs"
+            runs.mkdir(parents=True, mode=0o700)
+            log = runs / (("1" * 32) + ".jsonl")
+            log.write_text("", encoding="utf-8")
+            log.chmod(0o600)
+            linked = Path(outside) / "linked.jsonl"
+            try:
+                os.link(log, linked)
+            except OSError:
+                self.skipTest("hard links are unavailable")
+            with self.assertRaises(RunJournalError):
+                RunJournal(root, "1" * 32).record("run_started")
+            self.assertEqual(linked.read_text(encoding="utf-8"), "")
 
     def test_enforces_bounded_file_size_and_event_count(self):
         with tempfile.TemporaryDirectory() as temp:

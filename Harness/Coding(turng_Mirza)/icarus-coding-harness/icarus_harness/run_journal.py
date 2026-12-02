@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import errno
 import json
 import os
 import re
@@ -15,17 +14,9 @@ except ImportError:  # pragma: no cover - Windows fails closed when logging is r
 
 
 _EVENTS = {
-    "run_started",
-    "model_request_started",
-    "model_response_received",
-    "invalid_model_response",
-    "invalid_action",
-    "tool_started",
-    "tool_completed",
-    "review_required",
-    "run_completed",
-    "run_step_limit",
-    "run_error",
+    "run_started", "model_request_started", "model_response_received",
+    "invalid_model_response", "invalid_action", "tool_started", "tool_completed",
+    "review_required", "run_completed", "run_step_limit", "run_error",
 }
 _OUTCOMES = {"started", "received", "ok", "error", "invalid", "blocked", "paused"}
 _TOOL_NAME = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
@@ -50,12 +41,9 @@ class RunJournal:
 
     def _open_runs_directory(self) -> int:
         if (
-            os.name != "posix"
-            or fcntl is None
-            or not hasattr(os, "O_DIRECTORY")
-            or not hasattr(os, "O_NOFOLLOW")
-            or os.open not in os.supports_dir_fd
-            or os.mkdir not in os.supports_dir_fd
+            os.name != "posix" or fcntl is None
+            or not hasattr(os, "O_DIRECTORY") or not hasattr(os, "O_NOFOLLOW")
+            or os.open not in os.supports_dir_fd or os.mkdir not in os.supports_dir_fd
         ):
             raise RunJournalError("secure run journals require POSIX directory-descriptor support")
 
@@ -66,6 +54,7 @@ class RunJournal:
             raise RunJournalError("workspace root could not be opened safely") from None
 
         meta_fd = None
+        runs_fd = None
         try:
             try:
                 os.mkdir(".icarus", 0o700, dir_fd=root_fd)
@@ -76,8 +65,12 @@ class RunJournal:
             except OSError:
                 raise RunJournalError("workspace metadata directory is not a safe real directory") from None
             meta_stat = os.fstat(meta_fd)
-            if not stat.S_ISDIR(meta_stat.st_mode) or stat.S_IMODE(meta_stat.st_mode) & 0o022:
-                raise RunJournalError("workspace metadata directory is writable by group or others")
+            if (
+                not stat.S_ISDIR(meta_stat.st_mode)
+                or stat.S_IMODE(meta_stat.st_mode) & 0o022
+                or (hasattr(os, "getuid") and meta_stat.st_uid != os.getuid())
+            ):
+                raise RunJournalError("workspace metadata directory is not safely owned and writable")
 
             try:
                 os.mkdir("runs", 0o700, dir_fd=meta_fd)
@@ -93,23 +86,22 @@ class RunJournal:
                 or stat.S_IMODE(runs_stat.st_mode) & 0o077
                 or (hasattr(os, "getuid") and runs_stat.st_uid != os.getuid())
             ):
-                os.close(runs_fd)
                 raise RunJournalError("run journal directory must be private to the current user")
-            return runs_fd
+            result = runs_fd
+            runs_fd = None
+            return result
         finally:
+            if runs_fd is not None:
+                os.close(runs_fd)
             if meta_fd is not None:
                 os.close(meta_fd)
             os.close(root_fd)
 
     def record(
-        self,
-        event: str,
-        step: int = 0,
-        *,
-        tool: str | None = None,
+        self, event: str, step: int = 0, *, tool: str | None = None,
         outcome: str | None = None,
     ) -> None:
-        if event not in _EVENTS:
+        if not isinstance(event, str) or event not in _EVENTS:
             raise ValueError("unsupported run journal event")
         if isinstance(step, bool) or not isinstance(step, int) or step < 0:
             raise ValueError("step must be a non-negative integer")
@@ -117,16 +109,18 @@ class RunJournal:
             not isinstance(tool, str) or not _TOOL_NAME.fullmatch(tool)
         ):
             raise ValueError("tool must be a registered-style tool name")
-        if outcome is not None and outcome not in _OUTCOMES:
+        if outcome is not None and (
+            not isinstance(outcome, str) or outcome not in _OUTCOMES
+        ):
             raise ValueError("unsupported run journal outcome")
         if self.sequence >= _MAX_EVENTS:
             raise RunJournalError("run journal event limit reached")
 
-        self.sequence += 1
+        next_sequence = self.sequence + 1
         payload = {
             "schema": "icarus.run-event.v1",
             "run_id": self.run_id,
-            "sequence": self.sequence,
+            "sequence": next_sequence,
             "timestamp": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
             "event": event,
             "step": step,
@@ -135,15 +129,17 @@ class RunJournal:
             payload["tool"] = tool
         if outcome is not None:
             payload["outcome"] = outcome
-        encoded = (json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n").encode("utf-8")
+        encoded = (
+            json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n"
+        ).encode("utf-8")
         if len(encoded) > 2048:
-            self.sequence -= 1
             raise RunJournalError("run journal record exceeded its size limit")
 
-        directory_fd = self._open_runs_directory()
+        directory_fd = None
         file_fd = None
         locked = False
         try:
+            directory_fd = self._open_runs_directory()
             filename = f"{self.run_id}.jsonl"
             try:
                 file_fd = os.open(
@@ -166,21 +162,29 @@ class RunJournal:
             fcntl.flock(file_fd, fcntl.LOCK_EX)
             locked = True
             metadata = os.fstat(file_fd)
-            if metadata.st_size + len(encoded) > _MAX_LOG_BYTES:
+            start_size = metadata.st_size
+            if start_size + len(encoded) > _MAX_LOG_BYTES:
                 raise RunJournalError("run journal byte limit reached")
 
-            view = memoryview(encoded)
-            while view:
-                written = os.write(file_fd, view)
-                if written <= 0:
-                    raise RunJournalError("run journal append made no progress")
-                view = view[written:]
-            os.fsync(file_fd)
+            try:
+                view = memoryview(encoded)
+                while view:
+                    written = os.write(file_fd, view)
+                    if written <= 0:
+                        raise OSError("run journal append made no progress")
+                    view = view[written:]
+                os.fsync(file_fd)
+            except OSError:
+                try:
+                    os.ftruncate(file_fd, start_size)
+                    os.fsync(file_fd)
+                except OSError:
+                    pass
+                raise
+            self.sequence = next_sequence
         except RunJournalError:
-            self.sequence -= 1
             raise
         except OSError:
-            self.sequence -= 1
             raise RunJournalError("run journal write failed") from None
         finally:
             if locked and file_fd is not None:
@@ -190,4 +194,5 @@ class RunJournal:
                     pass
             if file_fd is not None:
                 os.close(file_fd)
-            os.close(directory_fd)
+            if directory_fd is not None:
+                os.close(directory_fd)
