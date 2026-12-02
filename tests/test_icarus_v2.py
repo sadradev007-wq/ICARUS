@@ -636,4 +636,71 @@ def test_12_agent_universal_financial_intelligence_system():
         assert "شورای ۱۲عاملی هوش مالی" in slash_fc["assistant_message"]["content"]
 
 
+def test_harness_execution_event_ingestion_is_authenticated_and_idempotent(monkeypatch):
+    monkeypatch.delenv("ICARUS_HARNESS_EVENT_TOKEN", raising=False)
+    with tempfile.TemporaryDirectory() as tmp:
+        client = TestClient(_make_test_app(tmp))
+        task = client.post("/api/tasks", json={"title": "Review semantic cache"}).json()
+        task_id = task["id"]
+        payload = {
+            "schema": "icarus.execution-event.v1",
+            "event_id": "E-" + "1" * 32,
+            "task_id": task_id,
+            "run_id": "2" * 32,
+            "run_status": "completed",
+            "proposed_status": "completed",
+            "summary": "Completed with token sk-abcdefghijklmnop",
+            "created_at": "2026-12-02T04:00:00Z",
+        }
+        endpoint = f"/api/tasks/{task_id}/execution-events"
 
+        assert client.post(endpoint, json=payload).status_code == 503
+        monkeypatch.setenv("ICARUS_HARNESS_EVENT_TOKEN", "t" * 40)
+        assert client.post(
+            endpoint, json=payload, headers={"Authorization": "Bearer wrong-token"}
+        ).status_code == 401
+
+        headers = {"Authorization": "Bearer " + "t" * 40}
+        first = client.post(endpoint, json=payload, headers=headers)
+        assert first.status_code == 202
+        assert first.json()["created"] is True
+        assert first.json()["duplicate"] is False
+
+        retry = client.post(endpoint, json=payload, headers=headers)
+        assert retry.status_code == 202
+        assert retry.json()["created"] is False
+        assert retry.json()["duplicate"] is True
+        assert retry.json()["event_id"] == payload["event_id"]
+
+        snapshot = client.get("/api/v2/tasks").json()
+        assert snapshot["counts"]["pending_execution_events"] == 1
+        pending = snapshot["pending_execution_events"][0]
+        assert pending["run_id"] == payload["run_id"]
+        assert "sk-abcdefghijklmnop" not in pending["summary"]
+        assert "[REDACTED]" in pending["summary"]
+
+        current_task = next(
+            item for item in client.get("/api/tasks?include_completed=true").json()["tasks"]
+            if item["id"] == task_id
+        )
+        assert current_task["status"] == "next"
+
+        second_task = client.post("/api/tasks", json={"title": "Another task"}).json()
+        reused_run = {
+            **payload,
+            "event_id": "E-" + "3" * 32,
+            "task_id": second_task["id"],
+        }
+        assert client.post(
+            f"/api/tasks/{second_task['id']}/execution-events",
+            json=reused_run,
+            headers=headers,
+        ).status_code == 409
+
+        invalid_mapping = {
+            **payload,
+            "event_id": "E-" + "4" * 32,
+            "run_id": "5" * 32,
+            "proposed_status": "in_progress",
+        }
+        assert client.post(endpoint, json=invalid_mapping, headers=headers).status_code == 422

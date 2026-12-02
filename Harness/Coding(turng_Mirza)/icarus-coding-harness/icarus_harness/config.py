@@ -28,6 +28,11 @@ class EmbeddingConfig:
 class AgentConfig:
     max_steps: int = 12
     max_context_chars: int = 24000
+    structured_logs: bool = False
+
+    def __post_init__(self) -> None:
+        if type(self.structured_logs) is not bool:
+            raise ValueError("agent.structured_logs must be a boolean")
 
 @dataclass
 class PolicyConfig:

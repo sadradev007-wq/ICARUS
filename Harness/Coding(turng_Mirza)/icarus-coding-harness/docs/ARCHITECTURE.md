@@ -96,3 +96,17 @@ The current implementation is per-request semantic reranking, not a durable
 index. It does not persist vectors, and candidate selection is incomplete for
 repositories larger than the 48-document request cap. Source redaction is
 best-effort; operators must trust any configured remote endpoint.
+
+
+## Structured run journal
+
+Structured run events are opt-in through `agent.structured_logs=true`. When enabled,
+the runtime writes one JSONL file at `.icarus_data/harness-runs/<run_id>.jsonl`. Records contain
+only a fixed event name, sequence, UTC timestamp, step number, and optional
+registered tool name/outcome. They never contain task prompts, model messages,
+tool arguments or outputs, source snippets, file paths, environment variables,
+or credentials. The journal is local-only, bounded to 256 KiB per run, and uses
+a private `.icarus_data/harness-runs` directory (0700), 0600 regular files, no-follow directory/file opens,
+a per-file lock, append-only writes, and fsync. Unsupported or unsafe storage
+fails closed for logging; journal errors are non-fatal and do not change the
+coding run. This is observability metadata, not a resumable session store.

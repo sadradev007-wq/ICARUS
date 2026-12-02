@@ -16,7 +16,8 @@
 - [x] Privacy-bounded task-run JSON capture for local curation
 - [x] Task Companion active-task launch bridge
 - [x] Opt-in execution-result event handoff and explicit TaskStore apply gate
-- Structured logs and resumable sessions
+- [x] Opt-in privacy-bounded structured run event journal (metadata only; no prompts, arguments, outputs, paths, or credentials)
+- [ ] Resumable sessions with crash-safe pending-tool recovery
 - Secret redaction and binary/size guards
 
 ## Phase 2 — coding intelligence

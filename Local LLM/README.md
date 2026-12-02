@@ -119,8 +119,18 @@ The Coding Harness task bridge accepts exported read-only snapshots from
 versioned envelope and active task fields before constructing the bounded
 prompt. The snapshot is never modified.
 
-Execution feedback remains available only for the legacy file-backed TaskStore.
-The unified v3 API stores pending execution events in SQLite but does not yet
-provide a native Coding Harness feedback-ingestion endpoint. For v1/v2 snapshots
-the CLI therefore skips the legacy file writer and reports the limitation;
-it never creates an orphan `.events` file or treats the snapshot as writable.
+The unified ICARUS Agent OS now accepts the same
+`icarus.execution-event.v1` envelope at
+`POST /api/tasks/{task_id}/execution-events`. The endpoint requires the
+server-side `ICARUS_HARNESS_EVENT_TOKEN` (at least 32 characters), validates
+the task/run correlation, redacts the bounded summary, and stores an immutable
+pending suggestion in SQLite. Repeated submissions for the same `run_id` and
+task are idempotent. The event is exposed through `GET /api/v2/tasks`; it
+does not change task status and still requires explicit user approval.
+
+The Coding Harness CLI does not submit to this native endpoint yet. For
+read-only API snapshots it continues to skip the legacy file writer and
+reports the remaining client-side limitation; it never creates an orphan
+`.events` directory or treats an API snapshot as writable. The endpoint
+does not call AgentRuntime or TaskDatasetWriter and does not create a file
+under `Train Data/tasks/`.
