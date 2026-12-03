@@ -98,15 +98,21 @@ def submit_execution_event(
     except (UnicodeDecodeError, json.JSONDecodeError):
         raise RuntimeError("Task API returned an invalid response") from None
 
+    response_event_id = result.get("event_id") if isinstance(result, dict) else None
+    created = result.get("created") is True if isinstance(result, dict) else False
+    duplicate = result.get("duplicate") is True if isinstance(result, dict) else False
     if (
         not isinstance(result, dict)
         or result.get("ok") is not True
         or result.get("run_id") != run_id
-        or result.get("event_id") != event_id
+        or not isinstance(response_event_id, str)
+        or re.fullmatch(r"E-[a-f0-9]{32}", response_event_id) is None
+        or (created and response_event_id != event_id)
+        or (created == duplicate)
     ):
         raise RuntimeError("Task API response did not confirm the submitted event")
     return {
-        "event_id": event_id,
+        "event_id": response_event_id,
         "run_id": run_id,
         "state": result.get("state"),
         "created": result.get("created") is True,
