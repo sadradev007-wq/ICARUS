@@ -38,6 +38,32 @@ class ExecutionEventClientTests(unittest.TestCase):
         self.assertEqual(payload["schema"], "icarus.execution-event.v1")
         self.assertNotIn("do-not-send", payload["summary"])
 
+    def test_accepts_server_returned_original_event_id_on_idempotent_retry(self):
+        run_id = "c" * 32
+        response = Mock()
+        response.status = 202
+        response.read.return_value = json.dumps({
+            "ok": True, "event_id": "E-" + "d" * 32,
+            "run_id": run_id, "state": "pending", "created": False,
+            "duplicate": True,
+        }).encode()
+        response.__enter__ = Mock(return_value=response)
+        response.__exit__ = Mock(return_value=False)
+        opener = Mock()
+        opener.open.return_value = response
+        with (
+            patch("icarus_harness.event_client.uuid4") as uuid4,
+            patch("icarus_harness.event_client.urllib.request.build_opener", return_value=opener),
+        ):
+            uuid4.return_value.hex = "e" * 32
+            result = submit_execution_event(
+                "https://icarus.example", "t" * 32, "T-abc123",
+                run_id, "completed", "Retry",
+            )
+        self.assertTrue(result["duplicate"])
+        self.assertFalse(result["created"])
+        self.assertEqual(result["event_id"], "E-" + "d" * 32)
+
     def test_rejects_non_loopback_plain_http(self):
         with self.assertRaisesRegex(ValueError, "HTTPS"):
             submit_execution_event(
