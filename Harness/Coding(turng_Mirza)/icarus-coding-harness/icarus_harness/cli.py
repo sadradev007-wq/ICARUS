@@ -191,7 +191,7 @@ def main() -> None:
                 "status": result.status, "steps": result.steps, "summary": result.summary,
                 "run_id": result.run_id, "task_id": args.task_id,
                 "task_companion_feedback": submitted_event or (str(event_path) if event_path else None),
-                "feedback_requires_task_companion_confirmation": bool(event_path),
+                "feedback_requires_task_companion_confirmation": bool(event_path or submitted_event),
                 "feedback_error": feedback_error,
             }, ensure_ascii=False, indent=2))
             if result.status != "completed":
