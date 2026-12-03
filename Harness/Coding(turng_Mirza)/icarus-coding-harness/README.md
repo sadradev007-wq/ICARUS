@@ -240,10 +240,9 @@ live database connection. The legacy `icarus.tasks.v1` file remains supported.
 
 File-based `.events` feedback is intentionally limited to the legacy store.
 The unified v1/v2 API snapshot is not modified and does not receive an adjacent
-event file: the v3 Task Companion keeps pending execution events in SQLite, and
-the native ingestion/decision endpoint for Coding Harness feedback is not yet
-implemented. The CLI reports this limitation instead of writing an orphaned
-event. The Coding Harness runtime kill switch remains closed by default.
+event file. The native event endpoint stores pending suggestions in SQLite;
+the CLI can submit to it only when explicitly requested and approved.
+The Coding Harness runtime kill switch remains closed by default.
 
 
 ## Authenticated ingestion into the unified ICARUS Task Engine
@@ -266,6 +265,23 @@ Retries with the same `run_id` and task are idempotent; reusing a run ID for
 another task or result is rejected. The endpoint never changes task status,
 runs an agent, or writes a task-run JSON file. Pending suggestions appear in
 `GET /api/v2/tasks` and still require a separate explicit Task Companion
-approval. The Coding Harness CLI does not submit to this endpoint yet; its
-legacy file-backed feedback path remains available only for
-`icarus.tasks.v1` stores.
+approval. For an opt-in CLI submission after a run, configure the ICARUS server URL and
+the same bearer secret in the Harness process environment:
+
+```bash
+export ICARUS_TASK_API_URL="https://icarus.example"
+export ICARUS_HARNESS_EVENT_TOKEN="<at-least-32-character-random-secret>"
+icarus-harness run --workspace /path/to/project \
+  --task-store /tmp/icarus-task-api-v2.json --task-id T-0123456789ab \
+  --submit-task-event
+```
+
+The CLI asks for explicit approval before sending. Remote URLs must use HTTPS;
+plain HTTP is accepted only for localhost/loopback development. Redirects are
+not followed, so the bearer token cannot be forwarded to another host. The
+client sends a bounded, redacted summary and stable runtime `run_id`; the
+server response is checked before the CLI reports acceptance. An idempotent
+retry may return the original event ID for the same run. Submission creates
+only a pending suggestion; a separate Task Companion decision is still
+required to change task status. Without `--submit-task-event`, API snapshots
+remain read-only and no network request is made.
