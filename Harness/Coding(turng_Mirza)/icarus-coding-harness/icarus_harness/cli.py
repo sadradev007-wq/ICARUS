@@ -167,7 +167,8 @@ def main() -> None:
                         feedback_error = (
                             "Read-only Task API snapshot: file-based feedback was not written. "
                             "Use --submit-task-event with ICARUS_TASK_API_URL and ICARUS_HARNESS_EVENT_TOKEN "
-                            "to submit a native pending suggestion."
+                            "to submit to the native unified Task Companion feedback endpoint; "
+                            "the result remains pending until explicitly approved."
                         )
                     if feedback_supported:
                         try:
