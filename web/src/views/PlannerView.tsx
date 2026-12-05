@@ -213,7 +213,7 @@ export const PlannerView: React.FC<Props> = ({ tasks, onRefresh, onNotify }) => 
             {!eventsLoading && !eventsError && pendingExecutionEvents.length === 0 && (
               <div className="empty-state">پیشنهاد اجرای در انتظاری وجود ندارد.</div>
             )}
-            {pendingExecutionEvents.length > 0 && (
+            {!eventsLoading && !eventsError && pendingExecutionEvents.length > 0 && (
               <div className="list-stack">
                 {pendingExecutionEvents.map((event) => {
                   const task = tasks.find((item) => item.id === event.task_id);
