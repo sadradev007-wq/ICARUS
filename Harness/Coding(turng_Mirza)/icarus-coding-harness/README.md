@@ -265,8 +265,17 @@ Retries with the same `run_id` and task are idempotent; reusing a run ID for
 another task or result is rejected. The endpoint never changes task status,
 runs an agent, or writes a task-run JSON file. Pending suggestions appear in
 `GET /api/v2/tasks` and still require a separate explicit Task Companion
-approval. For an opt-in CLI submission after a run, configure the ICARUS server URL and
-the same bearer secret in the Harness process environment:
+approval. Important quarantine limitation: the current code-level gate in
+`icarus_harness/agent_gate.py` is `AGENTS_ENABLED = False`. Therefore
+`icarus-harness run` currently stops before AgentRuntime, model requests,
+tool execution, task-run capture, or feedback submission. The client and CLI
+submission path are implemented and covered by deterministic tests, but the
+end-to-end command below is not operational until a separately approved
+architecture change re-enables the agent runtime. Do not treat this example
+as permission to open that gate.
+
+When the runtime is explicitly re-enabled in a future approved phase, the
+opt-in CLI submission will use the ICARUS server URL and bearer secret:
 
 ```bash
 export ICARUS_TASK_API_URL="https://icarus.example"
