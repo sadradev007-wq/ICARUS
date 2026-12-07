@@ -69,3 +69,8 @@ TaskDatasetWriter, validated against the versioned task-run contract, and
 remain subject to separate human curation before any training use. Do not
 hand-copy provider reports, vectors, model responses, or synthetic health
 probes into this dataset.
+
+
+## Unified Harness event eligibility
+
+The unified Task Engine accepts a Coding Harness execution suggestion only while its target task is active (inbox, next, in_progress, or waiting). A late result for a completed or archived task is rejected with a conflict response; ingestion must not reopen, complete, or otherwise mutate task state. This eligibility check is independent of the historical one-record-per-real-AgentRuntime-run dataset rule above.
