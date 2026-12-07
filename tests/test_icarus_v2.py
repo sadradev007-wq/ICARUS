@@ -704,3 +704,37 @@ def test_harness_execution_event_ingestion_is_authenticated_and_idempotent(monke
             "proposed_status": "in_progress",
         }
         assert client.post(endpoint, json=invalid_mapping, headers=headers).status_code == 422
+
+
+
+def test_harness_execution_event_rejects_non_active_tasks(monkeypatch):
+    monkeypatch.setenv("ICARUS_HARNESS_EVENT_TOKEN", "t" * 40)
+    with tempfile.TemporaryDirectory() as tmp:
+        client = TestClient(_make_test_app(tmp))
+        task = client.post("/api/tasks", json={"title": "Already completed"}).json()
+        task_id = task["id"]
+        completed = client.patch(f"/api/tasks/{task_id}", json={"status": "completed"})
+        assert completed.status_code == 200
+
+        payload = {
+            "schema": "icarus.execution-event.v1",
+            "event_id": "E-" + "6" * 32,
+            "task_id": task_id,
+            "run_id": "7" * 32,
+            "run_status": "completed",
+            "proposed_status": "completed",
+            "summary": "A late Harness result must not reopen or re-complete a task.",
+            "created_at": "2026-12-07T04:00:00Z",
+        }
+        response = client.post(
+            f"/api/tasks/{task_id}/execution-events",
+            json=payload,
+            headers={"Authorization": "Bearer " + "t" * 40},
+        )
+        assert response.status_code == 409
+        assert client.get("/api/v2/tasks").json()["counts"]["pending_execution_events"] == 0
+        current = next(
+            item for item in client.get("/api/tasks?include_completed=true").json()["tasks"]
+            if item["id"] == task_id
+        )
+        assert current["status"] == "completed"
