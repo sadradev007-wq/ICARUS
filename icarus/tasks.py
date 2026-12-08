@@ -268,6 +268,10 @@ class UnifiedTaskAndDagEngine:
             WHERE NOT EXISTS (
                 SELECT 1 FROM execution_events WHERE run_id = ? OR event_id = ?
             )
+              AND EXISTS (
+                SELECT 1 FROM tasks
+                WHERE id = ? AND status IN ('inbox', 'next', 'in_progress', 'waiting')
+            )
             """,
             (
                 event_id,
@@ -279,6 +283,7 @@ class UnifiedTaskAndDagEngine:
                 normalized_created_at,
                 run_id,
                 event_id,
+                task_id,
             ),
         )
         if cursor.rowcount == 1:
@@ -304,6 +309,11 @@ class UnifiedTaskAndDagEngine:
                     "created": False,
                     "duplicate": True,
                 }
+        current_task = self.db.query_one("SELECT id, status FROM tasks WHERE id = ?", (task_id,))
+        if not current_task:
+            raise KeyError(f"Task not found: {task_id}")
+        if current_task["status"] not in ACTIVE_STATUSES:
+            raise ValueError("Only active tasks can receive execution suggestions")
         raise ValueError("event_id or run_id is already in use")
 
     def suggest_next_action(self) -> Optional[dict[str, Any]]:
