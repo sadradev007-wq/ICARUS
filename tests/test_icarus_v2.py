@@ -738,3 +738,46 @@ def test_harness_execution_event_rejects_non_active_tasks(monkeypatch):
             if item["id"] == task_id
         )
         assert current["status"] == "completed"
+
+
+
+def test_execution_event_insert_rechecks_task_status_after_preflight_read():
+    with tempfile.TemporaryDirectory() as tmp:
+        app = _make_test_app(tmp)
+        kernel = app.state.kernel
+        task = kernel.tasks.create_task("Race-safe Harness event", status="next")
+        original_query_one = kernel.db.query_one
+        transitioned = False
+
+        def query_one_with_completion_race(sql, params=()):
+            nonlocal transitioned
+            if sql.strip().startswith("SELECT id, status FROM tasks") and not transitioned:
+                stale_active_row = original_query_one(sql, params)
+                transitioned = True
+                kernel.tasks.update_task(task["id"], {"status": "completed"})
+                return stale_active_row
+            return original_query_one(sql, params)
+
+        kernel.db.query_one = query_one_with_completion_race
+        try:
+            try:
+                kernel.tasks.record_execution_event(
+                    task_id=task["id"],
+                    event_id="E-" + "a" * 32,
+                    run_id="b" * 32,
+                    run_status="completed",
+                    proposed_status="completed",
+                    summary="Finished after task completion",
+                    created_at="2026-12-08T04:00:00Z",
+                )
+            except ValueError as exc:
+                assert "Only active tasks" in str(exc)
+            else:
+                raise AssertionError("A late event must not be inserted for a completed task")
+        finally:
+            kernel.db.query_one = original_query_one
+
+        assert kernel.tasks.get_task(task["id"])["status"] == "completed"
+        assert kernel.db.query_one(
+            "SELECT event_id FROM execution_events WHERE run_id = ?", ("b" * 32,)
+        ) is None
