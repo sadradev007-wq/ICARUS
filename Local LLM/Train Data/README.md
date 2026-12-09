@@ -79,3 +79,8 @@ The unified Task Engine accepts a Coding Harness execution suggestion only while
 ## Atomic active-task eligibility
 
 The unified Task Engine checks task eligibility in the same SQLite INSERT statement that creates a pending execution event. This closes the gap between the initial task-status read and event insertion: if the task becomes completed or archived before the insert executes, no suggestion is created. A rejected late event is not a Coding Harness run record and must not be copied into `tasks/`.
+
+
+## Execution event identifier collisions
+
+The native ingestion API rejects reuse of an existing `event_id` for a different run or task with a conflict response. The original pending suggestion remains the only stored event; a collision is not treated as an idempotent retry. Idempotent retries are correlated by the original `run_id` and must match the original task and run outcome.
