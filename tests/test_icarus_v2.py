@@ -781,3 +781,44 @@ def test_execution_event_insert_rechecks_task_status_after_preflight_read():
         assert kernel.db.query_one(
             "SELECT event_id FROM execution_events WHERE run_id = ?", ("b" * 32,)
         ) is None
+
+
+
+def test_harness_event_id_collision_does_not_create_second_suggestion(monkeypatch):
+    monkeypatch.setenv("ICARUS_HARNESS_EVENT_TOKEN", "t" * 40)
+    with tempfile.TemporaryDirectory() as tmp:
+        client = TestClient(_make_test_app(tmp))
+        first_task = client.post("/api/tasks", json={"title": "First task"}).json()
+        second_task = client.post("/api/tasks", json={"title": "Second task"}).json()
+        event_id = "E-" + "c" * 32
+        headers = {"Authorization": "Bearer " + "t" * 40}
+
+        def payload(task_id, run_id):
+            return {
+                "schema": "icarus.execution-event.v1",
+                "event_id": event_id,
+                "task_id": task_id,
+                "run_id": run_id,
+                "run_status": "completed",
+                "proposed_status": "completed",
+                "summary": "Completed run summary",
+                "created_at": "2026-12-09T04:00:00Z",
+            }
+
+        first = client.post(
+            f"/api/tasks/{first_task['id']}/execution-events",
+            json=payload(first_task["id"], "d" * 32),
+            headers=headers,
+        )
+        assert first.status_code == 202
+
+        collision = client.post(
+            f"/api/tasks/{second_task['id']}/execution-events",
+            json=payload(second_task["id"], "e" * 32),
+            headers=headers,
+        )
+        assert collision.status_code == 409
+        snapshot = client.get("/api/v2/tasks").json()
+        assert snapshot["counts"]["pending_execution_events"] == 1
+        assert snapshot["pending_execution_events"][0]["task_id"] == first_task["id"]
+        assert second_task["id"] in {task["id"] for task in snapshot["tasks"]}
