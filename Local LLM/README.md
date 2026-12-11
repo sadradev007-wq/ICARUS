@@ -134,3 +134,17 @@ reports the remaining client-side limitation; it never creates an orphan
 `.events` directory or treats an API snapshot as writable. The endpoint
 does not call AgentRuntime or TaskDatasetWriter and does not create a file
 under `Train Data/tasks/`.
+
+
+## Coding Harness → Task Companion native event bridge
+
+The Coding Harness may submit a completed or step-limited run as a pending
+`icarus.execution-event.v1` suggestion to the unified Task Engine. Submission
+is opt-in (`icarus-harness run --submit-task-event`) and requires both
+`ICARUS_TASK_API_URL` and `ICARUS_HARNESS_EVENT_TOKEN` in the Harness
+process environment. The CLI asks for explicit approval before sending and
+uses HTTPS for remote servers; loopback HTTP is permitted for local development.
+The Task Engine stores the redacted suggestion in SQLite with run-level
+idempotency. This transport does not create a Local LLM training record and
+does not change Task status. The Task Companion user decision remains the
+only approval path for applying the proposed status.

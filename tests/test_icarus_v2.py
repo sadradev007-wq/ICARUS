@@ -672,6 +672,9 @@ def test_harness_execution_event_ingestion_is_authenticated_and_idempotent(monke
         assert retry.json()["duplicate"] is True
         assert retry.json()["event_id"] == payload["event_id"]
 
+        changed_retry = {**payload, "summary": "A different result for the same run"}
+        assert client.post(endpoint, json=changed_retry, headers=headers).status_code == 409
+
         snapshot = client.get("/api/v2/tasks").json()
         assert snapshot["counts"]["pending_execution_events"] == 1
         pending = snapshot["pending_execution_events"][0]
@@ -704,3 +707,121 @@ def test_harness_execution_event_ingestion_is_authenticated_and_idempotent(monke
             "proposed_status": "in_progress",
         }
         assert client.post(endpoint, json=invalid_mapping, headers=headers).status_code == 422
+
+
+
+def test_harness_execution_event_rejects_non_active_tasks(monkeypatch):
+    monkeypatch.setenv("ICARUS_HARNESS_EVENT_TOKEN", "t" * 40)
+    with tempfile.TemporaryDirectory() as tmp:
+        client = TestClient(_make_test_app(tmp))
+        task = client.post("/api/tasks", json={"title": "Already completed"}).json()
+        task_id = task["id"]
+        completed = client.patch(f"/api/tasks/{task_id}", json={"status": "completed"})
+        assert completed.status_code == 200
+
+        payload = {
+            "schema": "icarus.execution-event.v1",
+            "event_id": "E-" + "6" * 32,
+            "task_id": task_id,
+            "run_id": "7" * 32,
+            "run_status": "completed",
+            "proposed_status": "completed",
+            "summary": "A late Harness result must not reopen or re-complete a task.",
+            "created_at": "2026-12-07T04:00:00Z",
+        }
+        response = client.post(
+            f"/api/tasks/{task_id}/execution-events",
+            json=payload,
+            headers={"Authorization": "Bearer " + "t" * 40},
+        )
+        assert response.status_code == 409
+        assert client.get("/api/v2/tasks").json()["counts"]["pending_execution_events"] == 0
+        current = next(
+            item for item in client.get("/api/tasks?include_completed=true").json()["tasks"]
+            if item["id"] == task_id
+        )
+        assert current["status"] == "completed"
+
+
+
+def test_execution_event_insert_rechecks_task_status_after_preflight_read():
+    with tempfile.TemporaryDirectory() as tmp:
+        app = _make_test_app(tmp)
+        kernel = app.state.kernel
+        task = kernel.tasks.create_task("Race-safe Harness event", status="next")
+        original_query_one = kernel.db.query_one
+        transitioned = False
+
+        def query_one_with_completion_race(sql, params=()):
+            nonlocal transitioned
+            if sql.strip().startswith("SELECT id, status FROM tasks") and not transitioned:
+                stale_active_row = original_query_one(sql, params)
+                transitioned = True
+                kernel.tasks.update_task(task["id"], {"status": "completed"})
+                return stale_active_row
+            return original_query_one(sql, params)
+
+        kernel.db.query_one = query_one_with_completion_race
+        try:
+            try:
+                kernel.tasks.record_execution_event(
+                    task_id=task["id"],
+                    event_id="E-" + "a" * 32,
+                    run_id="b" * 32,
+                    run_status="completed",
+                    proposed_status="completed",
+                    summary="Finished after task completion",
+                    created_at="2026-12-08T04:00:00Z",
+                )
+            except ValueError as exc:
+                assert "Only active tasks" in str(exc)
+            else:
+                raise AssertionError("A late event must not be inserted for a completed task")
+        finally:
+            kernel.db.query_one = original_query_one
+
+        assert kernel.tasks.get_task(task["id"])["status"] == "completed"
+        assert kernel.db.query_one(
+            "SELECT event_id FROM execution_events WHERE run_id = ?", ("b" * 32,)
+        ) is None
+
+
+
+def test_harness_event_id_collision_does_not_create_second_suggestion(monkeypatch):
+    monkeypatch.setenv("ICARUS_HARNESS_EVENT_TOKEN", "t" * 40)
+    with tempfile.TemporaryDirectory() as tmp:
+        client = TestClient(_make_test_app(tmp))
+        first_task = client.post("/api/tasks", json={"title": "First task"}).json()
+        second_task = client.post("/api/tasks", json={"title": "Second task"}).json()
+        event_id = "E-" + "c" * 32
+        headers = {"Authorization": "Bearer " + "t" * 40}
+
+        def payload(task_id, run_id):
+            return {
+                "schema": "icarus.execution-event.v1",
+                "event_id": event_id,
+                "task_id": task_id,
+                "run_id": run_id,
+                "run_status": "completed",
+                "proposed_status": "completed",
+                "summary": "Completed run summary",
+                "created_at": "2026-12-09T04:00:00Z",
+            }
+
+        first = client.post(
+            f"/api/tasks/{first_task['id']}/execution-events",
+            json=payload(first_task["id"], "d" * 32),
+            headers=headers,
+        )
+        assert first.status_code == 202
+
+        collision = client.post(
+            f"/api/tasks/{second_task['id']}/execution-events",
+            json=payload(second_task["id"], "e" * 32),
+            headers=headers,
+        )
+        assert collision.status_code == 409
+        snapshot = client.get("/api/v2/tasks").json()
+        assert snapshot["counts"]["pending_execution_events"] == 1
+        assert snapshot["pending_execution_events"][0]["task_id"] == first_task["id"]
+        assert second_task["id"] in {task["id"] for task in snapshot["tasks"]}

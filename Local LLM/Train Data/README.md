@@ -69,3 +69,32 @@ TaskDatasetWriter, validated against the versioned task-run contract, and
 remain subject to separate human curation before any training use. Do not
 hand-copy provider reports, vectors, model responses, or synthetic health
 probes into this dataset.
+
+
+## Unified Harness event eligibility
+
+The unified Task Engine accepts a Coding Harness execution suggestion only while its target task is active (inbox, next, in_progress, or waiting). A late result for a completed or archived task is rejected with a conflict response; ingestion must not reopen, complete, or otherwise mutate task state. This eligibility check is independent of the historical one-record-per-real-AgentRuntime-run dataset rule above.
+
+
+## Execution retry payload consistency
+
+A repeated Harness `run_id` is idempotent only when it refers to the same task and the same result contract, including the redacted bounded summary. Reusing a run ID with a changed task, outcome, proposed status, or summary is a conflict (HTTP 409); it must not be accepted as a successful retry. The original event remains the sole pending suggestion.
+
+## Atomic active-task eligibility
+
+The unified Task Engine checks task eligibility in the same SQLite INSERT statement that creates a pending execution event. This closes the gap between the initial task-status read and event insertion: if the task becomes completed or archived before the insert executes, no suggestion is created. A rejected late event is not a Coding Harness run record and must not be copied into `tasks/`.
+
+
+## Execution event identifier collisions
+
+The native ingestion API rejects reuse of an existing `event_id` for a different run or task with a conflict response. The original pending suggestion remains the only stored event; a collision is not treated as an idempotent retry. Idempotent retries are correlated by the original `run_id` and must match the original task and run outcome.
+
+
+## Distinguishing the two Task Companion event workflows
+
+This repository currently contains two separate suggestion workflows and they must not be conflated:
+
+- The standalone Coding Harness dashboard workflow stores file-backed feedback under the selected TaskStore's adjacent `.events/` directory and applies decisions through that dashboard's CSRF-protected accept/reject handlers.
+- The unified ICARUS Task API workflow stores native Harness suggestions in the ICARUS SQLite `execution_events` table and exposes a read-only projection through `GET /api/v2/tasks`. The current unified Planner UI is read-only; it does not call the standalone file-backed decision handlers. Unified SQLite approval/rejection remains unavailable until a dedicated atomic decision API is implemented.
+
+The Local LLM `tasks/` JSON dataset remains independent of both workflows and contains only validated records written by `TaskDatasetWriter` for actual AgentRuntime runs. Neither suggestion workflow nor its approval decision creates a task-run training record.
