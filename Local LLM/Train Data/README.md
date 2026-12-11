@@ -76,6 +76,10 @@ probes into this dataset.
 The unified Task Engine accepts a Coding Harness execution suggestion only while its target task is active (inbox, next, in_progress, or waiting). A late result for a completed or archived task is rejected with a conflict response; ingestion must not reopen, complete, or otherwise mutate task state. This eligibility check is independent of the historical one-record-per-real-AgentRuntime-run dataset rule above.
 
 
+## Execution retry payload consistency
+
+A repeated Harness `run_id` is idempotent only when it refers to the same task and the same result contract, including the redacted bounded summary. Reusing a run ID with a changed task, outcome, proposed status, or summary is a conflict (HTTP 409); it must not be accepted as a successful retry. The original event remains the sole pending suggestion.
+
 ## Atomic active-task eligibility
 
 The unified Task Engine checks task eligibility in the same SQLite INSERT statement that creates a pending execution event. This closes the gap between the initial task-status read and event insertion: if the task becomes completed or archived before the insert executes, no suggestion is created. A rejected late event is not a Coding Harness run record and must not be copied into `tasks/`.
