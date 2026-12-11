@@ -239,6 +239,7 @@ class UnifiedTaskAndDagEngine:
                 existing_run["task_id"] != task_id
                 or existing_run["run_status"] != run_status
                 or existing_run["proposed_status"] != proposed_status
+                or existing_run["summary"] != redact_secrets(summary)[:1000]
             ):
                 raise ValueError("run_id is already associated with a different task or result")
             return {
@@ -301,6 +302,7 @@ class UnifiedTaskAndDagEngine:
             if (
                 existing_run["run_status"] == run_status
                 and existing_run["proposed_status"] == proposed_status
+                and existing_run["summary"] == safe_summary
             ):
                 return {
                     "event_id": existing_run["event_id"],
