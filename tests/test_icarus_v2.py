@@ -672,6 +672,9 @@ def test_harness_execution_event_ingestion_is_authenticated_and_idempotent(monke
         assert retry.json()["duplicate"] is True
         assert retry.json()["event_id"] == payload["event_id"]
 
+        changed_retry = {**payload, "summary": "A different result for the same run"}
+        assert client.post(endpoint, json=changed_retry, headers=headers).status_code == 409
+
         snapshot = client.get("/api/v2/tasks").json()
         assert snapshot["counts"]["pending_execution_events"] == 1
         pending = snapshot["pending_execution_events"][0]
