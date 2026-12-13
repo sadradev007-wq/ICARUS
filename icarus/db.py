@@ -578,6 +578,10 @@ class IcarusDB:
 
     def execute(self, sql: str, params: Iterable[Any] = ()) -> sqlite3.Cursor:
         with self._lock:
+            if self._conn.in_transaction:
+                raise RuntimeError(
+                    "IcarusDB.execute cannot run inside a transaction; use its yielded connection"
+                )
             cur = self._conn.execute(sql, tuple(params))
             self._conn.commit()
             return cur
