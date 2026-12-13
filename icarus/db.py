@@ -3,8 +3,9 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterable, Optional
+from typing import Any, Iterable, Iterator, Optional
 
 from .config import IcarusSettings, atomic_write_json, atomic_write_text, utc_now_iso
 
@@ -580,6 +581,25 @@ class IcarusDB:
             cur = self._conn.execute(sql, tuple(params))
             self._conn.commit()
             return cur
+
+    @contextmanager
+    def transaction(self) -> Iterator[sqlite3.Connection]:
+        """Run related SQL statements atomically under the database lock.
+
+        Use the yielded connection directly; IcarusDB.execute commits each call.
+        Nested transactions are rejected. BEGIN IMMEDIATE reserves the writer.
+        """
+        with self._lock:
+            if self._conn.in_transaction:
+                raise RuntimeError("Nested IcarusDB transactions are not supported")
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield self._conn
+            except BaseException:
+                self._conn.rollback()
+                raise
+            else:
+                self._conn.commit()
 
     def query_all(self, sql: str, params: Iterable[Any] = ()) -> list[dict[str, Any]]:
         with self._lock:
