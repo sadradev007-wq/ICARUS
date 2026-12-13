@@ -57,3 +57,18 @@ def test_nested_transaction_is_rejected_without_committing_outer_work(tmp_path):
         assert db.get_setting("outer") == "kept"
     finally:
         db.close()
+
+
+def test_execute_is_rejected_inside_transaction(tmp_path):
+    db = _database(tmp_path)
+    try:
+        with db.transaction() as connection:
+            connection.execute(
+                "INSERT INTO kv_settings (key, value_json, updated_at) VALUES (?, ?, ?)",
+                ("outer", '"kept"', "2026-12-13T00:00:00Z"),
+            )
+            with pytest.raises(RuntimeError, match="cannot run inside a transaction"):
+                db.execute("SELECT 1")
+        assert db.get_setting("outer") == "kept"
+    finally:
+        db.close()
