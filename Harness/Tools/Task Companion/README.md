@@ -292,3 +292,10 @@ vectors are not reusable for the current endpoint/model identity.
 
 Embedding and cache diagnostics remain operational reports, not task-run
 records, Action Journal events, or training examples.
+
+
+## Unified ICARUS pending Harness suggestions (read-only projection)
+
+The main ICARUS shell's Planner view consumes the versioned `GET /api/v2/tasks` snapshot and renders `pending_execution_events` as read-only suggestions. Each item is correlated to its active task by `task_id`; the UI displays the bounded summary, run outcome, proposed status, and timestamp. It intentionally does not expose approval or dismissal controls until the unified Task Engine provides a dedicated, atomic decision endpoint. Refreshing this panel is explicit, and a displayed suggestion never mutates task state.
+
+This projection is distinct from the standalone Harness Task Companion dashboard, whose local `.events` workflow has its own CSRF-protected accept/dismiss actions. Do not treat the two stores or their decision routes as interchangeable.

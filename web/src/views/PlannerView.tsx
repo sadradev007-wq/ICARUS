@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, ChevronLeft, ChevronRight, Clock, Download, Pause, Play, Plus, RotateCcw } from 'lucide-react';
+import { CheckCircle2, ChevronLeft, ChevronRight, Clock, Download, Pause, Play, Plus, RefreshCw, RotateCcw, ShieldAlert } from 'lucide-react';
 import { apiJson } from '../api';
-import { TaskItem } from '../types';
+import { ExecutionEvent, TaskApiSnapshot, TaskItem } from '../types';
 
 interface Props {
   tasks: TaskItem[];
@@ -17,6 +17,24 @@ export const PlannerView: React.FC<Props> = ({ tasks, onRefresh, onNotify }) => 
   const [showAddTask, setShowAddTask] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newPriority, setNewPriority] = useState<'critical' | 'high' | 'normal' | 'low'>('normal');
+
+  const [pendingExecutionEvents, setPendingExecutionEvents] = useState<ExecutionEvent[]>([]);
+  const [eventsLoading, setEventsLoading] = useState(false);
+  const [eventsError, setEventsError] = useState<string | null>(null);
+
+  const loadPendingExecutionEvents = async () => {
+    setEventsLoading(true);
+    setEventsError(null);
+    try {
+      const snapshot = await apiJson<TaskApiSnapshot>('/api/v2/tasks');
+      setPendingExecutionEvents(snapshot.pending_execution_events || []);
+    } catch (error) {
+      setEventsError(error instanceof Error ? error.message : 'دریافت پیشنهادهای اجرا ناموفق بود.');
+    } finally {
+      setEventsLoading(false);
+    }
+  };
+
 
   // Calendar state
   const [jy, setJy] = useState<number | null>(null);
@@ -42,6 +60,10 @@ export const PlannerView: React.FC<Props> = ({ tasks, onRefresh, onNotify }) => 
       setEventDateIso(todayCell.iso_date);
     }
   };
+
+  useEffect(() => {
+    void loadPendingExecutionEvents();
+  }, []);
 
   useEffect(() => {
     if (mode === 'calendar' && !grid) {
@@ -164,6 +186,61 @@ export const PlannerView: React.FC<Props> = ({ tasks, onRefresh, onNotify }) => 
               </div>
             </form>
           )}
+
+
+          <section className="panel" aria-labelledby="harness-events-title" style={{ marginBottom: '1rem' }}>
+            <div className="panel-header">
+              <div>
+                <h2 id="harness-events-title" style={{ margin: 0, fontSize: '1rem' }}>
+                  پیشنهادهای اجرای Coding Harness
+                </h2>
+                <span className="stat-hint">
+                  {pendingExecutionEvents.length.toLocaleString('fa-IR')} پیشنهاد در انتظار بررسی
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => void loadPendingExecutionEvents()}
+                disabled={eventsLoading}
+                aria-label="تازه‌سازی پیشنهادهای اجرای هارنس"
+              >
+                <RefreshCw size={14} /> تازه‌سازی
+              </button>
+            </div>
+            {eventsLoading && <div className="empty-state">در حال دریافت پیشنهادها...</div>}
+            {eventsError && <div className="empty-state" role="alert">دریافت پیشنهادها ممکن نشد: {eventsError}</div>}
+            {!eventsLoading && !eventsError && pendingExecutionEvents.length === 0 && (
+              <div className="empty-state">پیشنهاد اجرای در انتظاری وجود ندارد.</div>
+            )}
+            {!eventsLoading && !eventsError && pendingExecutionEvents.length > 0 && (
+              <div className="list-stack">
+                {pendingExecutionEvents.map((event) => {
+                  const task = tasks.find((item) => item.id === event.task_id);
+                  return (
+                    <article key={event.event_id} className="list-row">
+                      <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                        <strong>{task?.title || `کار ${event.task_id}`}</strong>
+                        <span className="stat-hint">
+                          {event.run_status === 'completed' ? 'اجرای کامل' : 'توقف در سقف گام‌ها'}
+                          {' · '}
+                          پیشنهاد وضعیت: {event.proposed_status === 'completed' ? 'انجام‌شده' : 'در حال انجام'}
+                        </span>
+                        <p style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{event.summary}</p>
+                        <span className="stat-hint ltr-num">{event.created_at}</span>
+                      </div>
+                      <span className="pill pill-amber" style={{ flexShrink: 0 }}>
+                        <ShieldAlert size={12} /> نیازمند بررسی
+                      </span>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+            <p className="stat-hint" style={{ marginBottom: 0 }}>
+              این پیشنهادها فقط گزارش اجرای هارنس هستند و تا زمان تصمیم مستقل کاربر، وضعیت هیچ کاری را تغییر نمی‌دهند.
+            </p>
+          </section>
 
           <div className="panel">
             <div className="panel-header">

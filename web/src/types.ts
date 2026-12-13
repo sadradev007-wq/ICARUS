@@ -37,6 +37,29 @@ export interface TaskItem {
   updated_at: string;
 }
 
+
+export interface ExecutionEvent {
+  event_id: string;
+  task_id: string;
+  run_id?: string;
+  run_status: 'completed' | 'step_limit';
+  proposed_status: 'completed' | 'in_progress';
+  summary: string;
+  created_at: string;
+}
+
+export interface TaskApiSnapshot {
+  schema: 'icarus.task-api.v2';
+  generated_at: string;
+  tasks: TaskItem[];
+  pending_execution_events: ExecutionEvent[];
+  counts: {
+    active_tasks: number;
+    critical_or_high_tasks: number;
+    pending_execution_events: number;
+  };
+}
+
 export interface SystemState {
   version: string;
   today: DualDateInfo;
