@@ -98,3 +98,8 @@ This repository currently contains two separate suggestion workflows and they mu
 - The unified ICARUS Task API workflow stores native Harness suggestions in the ICARUS SQLite `execution_events` table and exposes a read-only projection through `GET /api/v2/tasks`. The current unified Planner UI is read-only; it does not call the standalone file-backed decision handlers. Unified SQLite approval/rejection remains unavailable until a dedicated atomic decision API is implemented.
 
 The Local LLM `tasks/` JSON dataset remains independent of both workflows and contains only validated records written by `TaskDatasetWriter` for actual AgentRuntime runs. Neither suggestion workflow nor its approval decision creates a task-run training record.
+
+
+## SQLite transaction boundary for unified decisions
+
+The unified Task Engine uses IcarusDB.transaction() for multi-statement state changes that must commit or roll back together. The context acquires the database lock, starts BEGIN IMMEDIATE, and yields the underlying SQLite connection. Callers must execute every statement in that unit through the yielded connection; using IcarusDB.execute() inside the block is not atomic because that helper commits each call. Nested transactions are rejected. This primitive is groundwork only: it does not add an execution-event approval endpoint or change pending-event behavior.
