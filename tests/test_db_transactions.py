@@ -72,3 +72,32 @@ def test_execute_is_rejected_inside_transaction(tmp_path):
         assert db.get_setting("outer") == "kept"
     finally:
         db.close()
+
+
+def test_transaction_rolls_back_when_commit_itself_fails(tmp_path):
+    db = _database(tmp_path)
+    try:
+        with pytest.raises(Exception):
+            with db.transaction() as connection:
+                connection.execute(
+                    "CREATE TABLE deferred_parent (id INTEGER PRIMARY KEY)"
+                )
+                connection.execute(
+                    "CREATE TABLE deferred_child ("
+                    "parent_id INTEGER, "
+                    "FOREIGN KEY(parent_id) REFERENCES deferred_parent(id) "
+                    "DEFERRABLE INITIALLY DEFERRED)"
+                )
+                connection.execute(
+                    "INSERT INTO deferred_child (parent_id) VALUES (99)"
+                )
+        assert db._conn.in_transaction is False
+        assert db.query_one("SELECT name FROM sqlite_master WHERE name = ?", ("deferred_child",)) is None
+        with db.transaction() as connection:
+            connection.execute(
+                "INSERT INTO kv_settings (key, value_json, updated_at) VALUES (?, ?, ?)",
+                ("after_failed_commit", '"usable"', "2026-12-14T00:00:00Z"),
+            )
+        assert db.get_setting("after_failed_commit") == "usable"
+    finally:
+        db.close()
