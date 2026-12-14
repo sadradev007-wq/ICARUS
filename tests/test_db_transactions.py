@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import sqlite3
+
 import pytest
 
 from icarus.config import IcarusSettings
@@ -77,7 +79,7 @@ def test_execute_is_rejected_inside_transaction(tmp_path):
 def test_transaction_rolls_back_when_commit_itself_fails(tmp_path):
     db = _database(tmp_path)
     try:
-        with pytest.raises(Exception):
+        with pytest.raises(sqlite3.IntegrityError):
             with db.transaction() as connection:
                 connection.execute(
                     "CREATE TABLE deferred_parent (id INTEGER PRIMARY KEY)"
