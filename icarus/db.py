@@ -603,7 +603,11 @@ class IcarusDB:
                 self._conn.rollback()
                 raise
             else:
-                self._conn.commit()
+                try:
+                    self._conn.commit()
+                except BaseException:
+                    self._conn.rollback()
+                    raise
 
     def query_all(self, sql: str, params: Iterable[Any] = ()) -> list[dict[str, Any]]:
         with self._lock:
