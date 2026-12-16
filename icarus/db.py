@@ -52,7 +52,9 @@ CREATE TABLE IF NOT EXISTS execution_events (
     proposed_status TEXT NOT NULL,
     summary TEXT NOT NULL,
     state TEXT NOT NULL DEFAULT 'pending',
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    decided_at TEXT,
+    decided_by TEXT
 );
 
 CREATE TABLE IF NOT EXISTS projects_dag (
@@ -570,7 +572,19 @@ class IcarusDB:
         self._conn.row_factory = sqlite3.Row
         with self._lock:
             self._conn.executescript(SCHEMA_SQL)
+            self._migrate_execution_event_decision_audit()
             self._conn.commit()
+
+    def _migrate_execution_event_decision_audit(self) -> None:
+        """Add nullable decision-audit fields to databases created by older versions."""
+        columns = {
+            row["name"]
+            for row in self._conn.execute("PRAGMA table_info(execution_events)").fetchall()
+        }
+        if "decided_at" not in columns:
+            self._conn.execute("ALTER TABLE execution_events ADD COLUMN decided_at TEXT")
+        if "decided_by" not in columns:
+            self._conn.execute("ALTER TABLE execution_events ADD COLUMN decided_by TEXT")
 
     def close(self) -> None:
         with self._lock:

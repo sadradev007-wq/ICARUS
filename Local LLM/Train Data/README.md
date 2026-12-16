@@ -103,3 +103,15 @@ The Local LLM `tasks/` JSON dataset remains independent of both workflows and co
 ## SQLite transaction boundary for unified decisions
 
 The unified Task Engine uses IcarusDB.transaction() for multi-statement state changes that must commit or roll back together. The context acquires the database lock, starts BEGIN IMMEDIATE, and yields the underlying SQLite connection. Callers must execute every statement in that unit through the yielded connection; IcarusDB.execute() is explicitly rejected inside the block because that helper normally commits each call. Nested transactions are rejected. If SQLite rejects the final commit (for example, a deferred constraint violation), the helper rolls back before re-raising so the connection is reusable. This primitive is groundwork only: it does not add an execution-event approval endpoint or change pending-event behavior.
+
+
+## Human decision audit fields for unified execution events
+
+The SQLite `execution_events` table reserves nullable `decided_at` and
+`decided_by` fields for an explicit Task Companion decision. Startup performs
+an additive, idempotent migration for existing databases; historical pending
+suggestions retain NULL decision metadata. These columns are audit metadata,
+not proof of authorization. The decision endpoint must authenticate the actor,
+enforce the pending-only transition, and write event/task/DAG changes in one
+transaction before populating them. No task-run JSON or training example is
+created by this schema migration.
