@@ -141,3 +141,51 @@ def test_existing_execution_event_table_receives_decision_audit_columns(tmp_path
         assert historical == {"decided_at": None, "decided_by": None}
     finally:
         db.close()
+
+
+def test_execution_event_decision_migration_is_idempotent(tmp_path):
+    settings = IcarusSettings(data_dir=tmp_path / "icarus-data")
+    first = IcarusDB(settings)
+    try:
+        first.execute(
+            """
+            INSERT INTO execution_events
+                (event_id, task_id, run_id, run_status, proposed_status,
+                 summary, state, created_at, decided_at, decided_by)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                "E-" + "2" * 32,
+                "T-decided",
+                "3" * 32,
+                "completed",
+                "completed",
+                "reviewed result",
+                "approved",
+                "2026-12-15T00:00:00Z",
+                "2026-12-15T00:05:00Z",
+                "test-actor",
+            ),
+        )
+    finally:
+        first.close()
+
+    second = IcarusDB(settings)
+    try:
+        row = second.query_one(
+            "SELECT state, decided_at, decided_by FROM execution_events WHERE event_id = ?",
+            ("E-" + "2" * 32,),
+        )
+        assert row == {
+            "state": "approved",
+            "decided_at": "2026-12-15T00:05:00Z",
+            "decided_by": "test-actor",
+        }
+        columns = [
+            row["name"]
+            for row in second.query_all("PRAGMA table_info(execution_events)")
+        ]
+        assert columns.count("decided_at") == 1
+        assert columns.count("decided_by") == 1
+    finally:
+        second.close()
