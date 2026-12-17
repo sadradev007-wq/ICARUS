@@ -16,6 +16,21 @@ PRIORITY_RANK = {"critical": 0, "high": 1, "normal": 2, "low": 3}
 ACTIVE_STATUSES = ("inbox", "next", "in_progress", "waiting")
 
 
+def advance_dag_node_state(
+    nodes: list[dict[str, Any]], dag_node_id: str
+) -> tuple[list[dict[str, Any]], bool]:
+    """Return an updated DAG node snapshot and whether every node is complete.
+
+    This pure transition helper performs no database writes, task creation, or
+    exports, so callers can validate the state change before persisting it.
+    """
+    updated_nodes = [dict(node) for node in nodes]
+    for node in updated_nodes:
+        if node.get("id") == dag_node_id:
+            node["status"] = "completed"
+    return updated_nodes, all(node.get("status") == "completed" for node in updated_nodes)
+
+
 class UnifiedTaskAndDagEngine:
     """
     Unified SQLite Task Store + Idea Architect DAG Live Sync + Strategic Time Coach:
@@ -506,11 +521,9 @@ class UnifiedTaskAndDagEngine:
         row = self.db.query_one("SELECT * FROM projects_dag WHERE id = ?", (project_id,))
         if not row:
             return
-        nodes = json.loads(row["nodes_json"] or "[]")
-        for n in nodes:
-            if n["id"] == dag_node_id:
-                n["status"] = "completed"
-        all_done = all(n.get("status") == "completed" for n in nodes)
+        nodes, all_done = advance_dag_node_state(
+            json.loads(row["nodes_json"] or "[]"), dag_node_id
+        )
         self.db.execute(
             "UPDATE projects_dag SET status = ?, nodes_json = ?, updated_at = ? WHERE id = ?",
             ("completed" if all_done else "active", json.dumps(nodes, ensure_ascii=False), utc_now_iso(), project_id),
