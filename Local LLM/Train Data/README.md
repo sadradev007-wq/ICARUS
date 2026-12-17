@@ -105,6 +105,10 @@ The Local LLM `tasks/` JSON dataset remains independent of both workflows and co
 The unified Task Engine uses IcarusDB.transaction() for multi-statement state changes that must commit or roll back together. The context acquires the database lock, starts BEGIN IMMEDIATE, and yields the underlying SQLite connection. Callers must execute every statement in that unit through the yielded connection; IcarusDB.execute() is explicitly rejected inside the block because that helper normally commits each call. Nested transactions are rejected. If SQLite rejects the final commit (for example, a deferred constraint violation), the helper rolls back before re-raising so the connection is reusable. This primitive is groundwork only: it does not add an execution-event approval endpoint or change pending-event behavior.
 
 
+## DAG transition boundary for future unified decisions
+
+DAG node completion is calculated by the pure `advance_dag_node_state()` helper before persistence. It returns a copied node snapshot and the aggregate completion flag without writing to SQLite, creating tasks, or exporting snapshots. Future atomic Task Companion decisions must keep persistence and any dependent task synchronization inside one transaction; the existing higher-level DAG synchronization path is not yet transaction-aware and must not be called from inside `IcarusDB.transaction()` until that boundary is refactored.
+
 ## Human decision audit fields for unified execution events
 
 The SQLite `execution_events` table reserves nullable `decided_at` and
