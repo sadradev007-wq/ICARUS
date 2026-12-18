@@ -119,3 +119,7 @@ not proof of authorization. The decision endpoint must authenticate the actor,
 enforce the pending-only transition, and write event/task/DAG changes in one
 transaction before populating them. No task-run JSON or training example is
 created by this schema migration.
+
+## Pure DAG readiness transition
+
+`refresh_dag_node_readiness()` is the side-effect-free dependency projection used by the Task Engine before it creates tasks for newly ready DAG nodes. It returns a copied node snapshot and candidate ready-node IDs. Completed nodes remain terminal; every other node is marked `ready` only when all declared `depends_on` entries are completed, otherwise it is marked `blocked`. Task creation and persistence remain separate side effects, so this extraction does not yet make DAG/task synchronization atomic.
