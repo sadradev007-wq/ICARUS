@@ -1,4 +1,4 @@
-from icarus.tasks import advance_dag_node_state
+from icarus.tasks import advance_dag_node_state, refresh_dag_node_readiness
 
 
 def test_advance_dag_node_state_returns_new_snapshot_and_marks_target_complete():
@@ -33,8 +33,6 @@ def test_advance_dag_node_state_preserves_existing_behavior_for_unknown_node():
 
     assert updated == nodes
     assert all_done is True
-
-from icarus.tasks import refresh_dag_node_readiness
 
 
 def test_refresh_dag_node_readiness_marks_only_dependency_satisfied_nodes_ready():
