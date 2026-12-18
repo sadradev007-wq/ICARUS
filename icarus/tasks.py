@@ -31,6 +31,26 @@ def advance_dag_node_state(
     return updated_nodes, all(node.get("status") == "completed" for node in updated_nodes)
 
 
+def refresh_dag_node_readiness(
+    nodes: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Return a copied DAG snapshot and IDs of nodes whose dependencies are complete.
+
+    Completed nodes remain terminal. Other nodes are ready only when all declared
+    dependencies are completed. This helper has no database or task-store effects.
+    """
+    updated_nodes = [dict(node) for node in nodes]
+    completed_ids = {node.get("id") for node in updated_nodes if node.get("status") == "completed"}
+    ready_ids: list[str] = []
+    for node in updated_nodes:
+        if node.get("status") == "completed":
+            continue
+        is_ready = all(dependency in completed_ids for dependency in node.get("depends_on", []))
+        node["status"] = "ready" if is_ready else "blocked"
+        if is_ready and isinstance(node.get("id"), str):
+            ready_ids.append(node["id"])
+    return updated_nodes, ready_ids
+
 class UnifiedTaskAndDagEngine:
     """
     Unified SQLite Task Store + Idea Architect DAG Live Sync + Strategic Time Coach:
@@ -481,19 +501,12 @@ class UnifiedTaskAndDagEngine:
         return self.get_project_dag(proj_id) or {}
 
     def _sync_ready_dag_nodes_to_tasks(self, project_id: str, nodes: list[dict[str, Any]], local_only: bool = False) -> None:
-        completed_ids = {n["id"] for n in nodes if n.get("status") == "completed"}
-        changed = False
+        previous_nodes = nodes
+        nodes, ready_node_ids = refresh_dag_node_readiness(nodes)
+        ready_ids = set(ready_node_ids)
+        changed = nodes != previous_nodes
         for n in nodes:
-            if n.get("status") == "completed":
-                continue
-            deps = n.get("depends_on", [])
-            is_ready = all(d in completed_ids for d in deps)
-            new_st = "ready" if is_ready else "blocked"
-            if n.get("status") != new_st:
-                n["status"] = new_st
-                changed = True
-
-            if is_ready:
+            if n.get("id") in ready_ids:
                 existing = self.db.query_one(
                     "SELECT id FROM tasks WHERE project_id = ? AND dag_node_id = ?",
                     (project_id, n["id"]),
