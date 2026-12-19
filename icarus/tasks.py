@@ -45,7 +45,13 @@ def refresh_dag_node_readiness(
     for node in updated_nodes:
         if node.get("status") == "completed":
             continue
-        is_ready = all(dependency in completed_ids for dependency in node.get("depends_on", []))
+        dependencies = node.get("depends_on", [])
+        # Malformed persisted DAG data must fail closed instead of raising or
+        # treating a string as an iterable of dependency IDs.
+        is_ready = isinstance(dependencies, list) and all(
+            isinstance(dependency, str) and dependency in completed_ids
+            for dependency in dependencies
+        )
         node["status"] = "ready" if is_ready else "blocked"
         if is_ready and isinstance(node.get("id"), str):
             ready_ids.append(node["id"])
