@@ -123,3 +123,14 @@ created by this schema migration.
 ## Pure DAG readiness transition
 
 `refresh_dag_node_readiness()` is the side-effect-free dependency projection used by the Task Engine before it creates tasks for newly ready DAG nodes. It returns a copied node snapshot and candidate ready-node IDs. Completed nodes remain terminal; every other node is marked `ready` only when all declared `depends_on` entries are completed, otherwise it is marked `blocked`. Task creation and persistence remain separate side effects, so this extraction does not yet make DAG/task synchronization atomic.
+
+
+## Malformed DAG dependency data
+
+The pure DAG readiness projection fails closed when a non-completed node has
+malformed `depends_on` data: the value must be a list of string node IDs,
+and every referenced ID must exist among completed nodes. Null values,
+strings, non-string list members, and unknown dependency IDs keep the node
+blocked rather than raising an exception or making it eligible for Task
+creation. Completed nodes remain terminal and are preserved. This validation
+does not create a Coding Harness run record or a Local LLM training example.
