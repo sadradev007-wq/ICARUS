@@ -65,3 +65,19 @@ def test_refresh_dag_node_readiness_preserves_completed_nodes():
 
     assert updated == [{"id": "done", "status": "completed", "depends_on": ["missing"]}]
     assert ready_ids == []
+
+
+
+def test_refresh_dag_node_readiness_fails_closed_for_malformed_dependencies():
+    malformed_nodes = [
+        {"id": "none", "status": "ready", "depends_on": None},
+        {"id": "string", "status": "ready", "depends_on": "N1"},
+        {"id": "non_string", "status": "ready", "depends_on": [1]},
+        {"id": "missing", "status": "ready", "depends_on": ["unknown"]},
+    ]
+
+    updated, ready_ids = refresh_dag_node_readiness(malformed_nodes)
+
+    assert [node["status"] for node in updated] == ["blocked"] * 4
+    assert ready_ids == []
+    assert [node["status"] for node in malformed_nodes] == ["ready"] * 4
