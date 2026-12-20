@@ -77,6 +77,20 @@ class UnifiedTaskAndDagEngine:
         self.policy = policy
         self.memory = memory
 
+    @staticmethod
+    def _insert_task_with_connection(connection: Any, values: tuple[Any, ...]) -> None:
+        """Insert a prepared task row using the caller's active SQLite transaction."""
+        if not connection.in_transaction:
+            raise RuntimeError("Task insertion requires an active SQLite transaction")
+        connection.execute(
+            """
+            INSERT INTO tasks
+            (id, title, description, priority, status, due_at, estimated_minutes, project_id, parent_id, dag_node_id, source, local_only, taxonomy_domain_id, taxonomy_topic_id, tags_json, created_at, updated_at, completed_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            values,
+        )
+
     def create_task(
         self,
         title: str,
@@ -114,33 +128,28 @@ class UnifiedTaskAndDagEngine:
         completed_at = now if status == "completed" else None
 
         self.policy.evaluate("task_mutate", f"ثبت کار جدید: {clean_title[:60]}")
-        self.db.execute(
-            """
-            INSERT INTO tasks
-            (id, title, description, priority, status, due_at, estimated_minutes, project_id, parent_id, dag_node_id, source, local_only, taxonomy_domain_id, taxonomy_topic_id, tags_json, created_at, updated_at, completed_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                tid,
-                clean_title,
-                description,
-                priority,
-                status,
-                due_at,
-                max(5, int(estimated_minutes)),
-                project_id,
-                parent_id,
-                dag_node_id,
-                source,
-                int(local_only),
-                tax["domain_id"],
-                tax["topic_id"],
-                json.dumps(final_tags, ensure_ascii=False),
-                now,
-                now,
-                completed_at,
-            ),
+        task_values = (
+            tid,
+            clean_title,
+            description,
+            priority,
+            status,
+            due_at,
+            max(5, int(estimated_minutes)),
+            project_id,
+            parent_id,
+            dag_node_id,
+            source,
+            int(local_only),
+            tax["domain_id"],
+            tax["topic_id"],
+            json.dumps(final_tags, ensure_ascii=False),
+            now,
+            now,
+            completed_at,
         )
+        with self.db.transaction() as connection:
+            self._insert_task_with_connection(connection, task_values)
         self.db.export_snapshots()
         return self.get_task(tid) or {}
 
