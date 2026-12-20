@@ -134,3 +134,13 @@ strings, non-string list members, and unknown dependency IDs keep the node
 blocked rather than raising an exception or making it eligible for Task
 creation. Completed nodes remain terminal and are preserved. This validation
 does not create a Coding Harness run record or a Local LLM training example.
+
+## Transaction-aware task insertion
+
+The unified Task Engine prepares task metadata (including taxonomy and policy
+evaluation) before writing, then inserts the row through the SQLite connection
+yielded by `IcarusDB.transaction()`. The insertion helper refuses a connection
+that is not already in a transaction. Snapshot exports happen only after the
+transaction commits. This is a reusable persistence boundary for future DAG
+synchronization; the current DAG sync still performs its multiple task and
+snapshot writes as separate operations and is not yet atomic as a whole.
