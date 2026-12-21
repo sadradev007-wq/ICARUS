@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import sqlite3
+
 import pytest
 
 from icarus.config import IcarusSettings
@@ -67,6 +69,29 @@ def test_task_insert_helper_rejects_connection_without_transaction(tmp_path):
     try:
         with pytest.raises(RuntimeError, match="requires an active SQLite transaction"):
             UnifiedTaskAndDagEngine._insert_task_with_connection(db._conn, ())
+        assert db._conn.in_transaction is False
+    finally:
+        db.close()
+
+
+
+def test_batch_task_insert_rolls_back_all_rows_on_duplicate_id(tmp_path):
+    db = IcarusDB(IcarusSettings(data_dir=tmp_path / "icarus-data"))
+    task_values = (
+        "T-batch-rollback", "Batch rollback", "", "normal", "next", None, 30,
+        None, None, None, "test", 0, None, None, "[]",
+        "2026-12-21T00:00:00Z", "2026-12-21T00:00:00Z", None,
+    )
+    try:
+        with pytest.raises(sqlite3.IntegrityError):
+            with db.transaction() as connection:
+                UnifiedTaskAndDagEngine._insert_tasks_with_connection(
+                    connection, [task_values, task_values]
+                )
+
+        assert db.query_one(
+            "SELECT id FROM tasks WHERE id = ?", ("T-batch-rollback",)
+        ) is None
         assert db._conn.in_transaction is False
     finally:
         db.close()

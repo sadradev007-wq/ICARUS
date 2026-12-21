@@ -78,18 +78,27 @@ class UnifiedTaskAndDagEngine:
         self.memory = memory
 
     @staticmethod
-    def _insert_task_with_connection(connection: Any, values: tuple[Any, ...]) -> None:
-        """Insert a prepared task row using the caller's active SQLite transaction."""
+    def _insert_tasks_with_connection(
+        connection: Any, rows: list[tuple[Any, ...]]
+    ) -> None:
+        """Insert prepared task rows within the caller's active transaction."""
         if not connection.in_transaction:
             raise RuntimeError("Task insertion requires an active SQLite transaction")
-        connection.execute(
+        if not rows:
+            return
+        connection.executemany(
             """
             INSERT INTO tasks
             (id, title, description, priority, status, due_at, estimated_minutes, project_id, parent_id, dag_node_id, source, local_only, taxonomy_domain_id, taxonomy_topic_id, tags_json, created_at, updated_at, completed_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            values,
+            rows,
         )
+
+    @staticmethod
+    def _insert_task_with_connection(connection: Any, values: tuple[Any, ...]) -> None:
+        """Compatibility wrapper for inserting one prepared task row."""
+        UnifiedTaskAndDagEngine._insert_tasks_with_connection(connection, [values])
 
     def create_task(
         self,
