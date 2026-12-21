@@ -144,3 +144,15 @@ that is not already in a transaction. Snapshot exports happen only after the
 transaction commits. This is a reusable persistence boundary for future DAG
 synchronization; the current DAG sync still performs its multiple task and
 snapshot writes as separate operations and is not yet atomic as a whole.
+
+
+## Transaction-scoped batch task insertion
+
+The Task Engine exposes a connection-scoped batch insert helper for already
+prepared task rows. It requires the caller's active SQLite transaction and
+uses one executemany operation; it never commits or exports snapshots itself.
+If any row violates a database constraint, the surrounding transaction must
+roll back the entire batch. The single-row helper remains as a compatibility
+wrapper. This prepares DAG synchronization to insert multiple newly-ready
+tasks in one transaction, but the current DAG synchronization path has not
+yet been migrated to the batch helper.
