@@ -156,3 +156,10 @@ roll back the entire batch. The single-row helper remains as a compatibility
 wrapper. This prepares DAG synchronization to insert multiple newly-ready
 tasks in one transaction, but the current DAG synchronization path has not
 yet been migrated to the batch helper.
+
+
+An empty batch is a valid no-op: the helper still requires an active
+transaction, performs no SQL insert, and leaves commit/rollback ownership with
+the caller. This makes callers' batch preparation logic safe when no DAG nodes
+become newly ready; it does not imply that DAG synchronization itself is
+already atomic.
