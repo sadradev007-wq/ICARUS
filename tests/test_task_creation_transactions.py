@@ -108,3 +108,14 @@ def test_empty_batch_task_insert_is_a_transactional_noop(tmp_path):
         assert db._conn.in_transaction is False
     finally:
         db.close()
+
+
+def test_empty_batch_task_insert_rejects_connection_without_transaction(tmp_path):
+    db = IcarusDB(IcarusSettings(data_dir=tmp_path / "icarus-data"))
+    try:
+        with pytest.raises(RuntimeError, match="requires an active SQLite transaction"):
+            UnifiedTaskAndDagEngine._insert_tasks_with_connection(db._conn, [])
+        assert db._conn.in_transaction is False
+        assert db.query_all("SELECT id FROM tasks") == []
+    finally:
+        db.close()
