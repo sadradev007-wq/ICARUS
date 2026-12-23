@@ -95,3 +95,27 @@ def test_batch_task_insert_rolls_back_all_rows_on_duplicate_id(tmp_path):
         assert db._conn.in_transaction is False
     finally:
         db.close()
+
+
+def test_empty_batch_task_insert_is_a_transactional_noop(tmp_path):
+    db = IcarusDB(IcarusSettings(data_dir=tmp_path / "icarus-data"))
+    try:
+        with db.transaction() as connection:
+            UnifiedTaskAndDagEngine._insert_tasks_with_connection(connection, [])
+            assert connection.in_transaction is True
+
+        assert db.query_all("SELECT id FROM tasks") == []
+        assert db._conn.in_transaction is False
+    finally:
+        db.close()
+
+
+def test_empty_batch_task_insert_rejects_connection_without_transaction(tmp_path):
+    db = IcarusDB(IcarusSettings(data_dir=tmp_path / "icarus-data"))
+    try:
+        with pytest.raises(RuntimeError, match="requires an active SQLite transaction"):
+            UnifiedTaskAndDagEngine._insert_tasks_with_connection(db._conn, [])
+        assert db._conn.in_transaction is False
+        assert db.query_all("SELECT id FROM tasks") == []
+    finally:
+        db.close()
